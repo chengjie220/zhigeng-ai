@@ -76,13 +76,19 @@
 
     <!-- 空 -->
     <view wx:elif="{{viewState === 'empty'}}" class="state">
-        <text class="state-title">没有匹配的通知</text>
-        <text class="state-desc">换个关键词，或把分类切回「全部」</text>
+        <text class="state-title">{{emptyTitle || '没有匹配的通知'}}</text>
+        <text class="state-desc">{{emptyDesc || '换个关键词，或把分类切回「全部」'}}</text>
     </view>
 
     <!-- 列表：通栏清单，条目之间用缩进分割线，不用独立卡片 -->
     <view wx:else class="list">
         <block wx:for="{{list}}" wx:key="id" wx:for-index="idx">
+            <!-- 已截止沉底区的小标题，顺带说明为什么它们排在后面 -->
+            <view wx:if="{{item.sectionTitle}}" class="section">
+                <text class="section-title">{{item.sectionTitle}}</text>
+                <text class="section-note">{{item.sectionNote}}</text>
+            </view>
+            <view wx:if="{{idx > 0 && !item.sectionTitle}}" class="divider"></view>
             <view
                 class="item"
                 data-id="{{item.id}}"
@@ -106,7 +112,6 @@
                     <text class="item-date">{{item.publishedText}}</text>
                 </view>
             </view>
-            <view wx:if="{{idx < list.length - 1}}" class="divider"></view>
         </block>
     </view>
 

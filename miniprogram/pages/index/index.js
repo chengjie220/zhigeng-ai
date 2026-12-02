@@ -74,6 +74,8 @@ Page({
         hasMore: false,
         loadingMore: false,
         errorMsg: '',
+        emptyTitle: '',
+        emptyDesc: '',
         // 未读提示（本地订阅）
         newCount: 0,
         showNewTip: false,
@@ -84,6 +86,11 @@ Page({
 
     onLoad() {
         this.page = 0
+        this.active = []
+        this.expired = []
+        this.expiredLoaded = false
+        this.activeTotal = 0
+        this.expiredTotal = 0
         subs.ensureInited()
         this.setData({ headline: todayHeadline(new Date()) })
         this.load(true)
@@ -174,31 +181,84 @@ Page({
         this.loadMore()
     },
 
-    /** 首次或刷新：回到第一页 */
+    /**
+     * 重新取第一页。
+     * 默认「最新发布」= 未截止主序列 + 一周内已截止沉底；「快截止」只取还有截止日期的。
+     */
     async load(reset) {
         if (reset) {
             this.page = 0
+            this.active = []
+            this.expired = []
+            this.expiredLoaded = false
+            this.activeTotal = 0
+            this.expiredTotal = 0
             this.setData({ viewState: this.data.list.length ? 'ready' : 'loading' })
         }
-        const res = await repo.fetchNotices({
+        const base = {
             category: this.data.category,
             keyword: this.data.keyword,
-            sort: this.data.sort,
             page: 0,
             pageSize: PAGE_SIZE,
-        })
+        }
+        const res =
+            this.data.sort === 'deadline'
+                ? await repo.fetchUpcoming(base)
+                : await repo.fetchActive(base)
         if (res.error) {
             if (this.guard) clearTimeout(this.guard)
             this.setData({ viewState: this.data.list.length ? 'ready' : 'error', errorMsg: res.error })
             return
         }
-        const list = res.list.map(decorate)
+        this.active = res.list
+        this.activeTotal = res.total
+        if (this.data.sort === 'deadline') {
+            this.expired = []
+            this.expiredTotal = 0
+            this.expiredLoaded = true
+        } else if (this.active.length >= this.activeTotal) {
+            // 主序列一屏就装下了，顺手把沉底区一起取回
+            await this.loadExpired()
+        }
         if (this.guard) clearTimeout(this.guard)
+        this.applyList()
+    },
+
+    /** 沉底区：截止后一周内，最多 30 条 */
+    async loadExpired() {
+        const res = await repo.fetchExpired({
+            category: this.data.category,
+            keyword: this.data.keyword,
+        })
+        this.expiredLoaded = true
+        if (res.error) return
+        this.expired = res.list
+        this.expiredTotal = res.total
+    },
+
+    /** 把两段拼成渲染列表，并在已截止区第一条上挂小标题 */
+    applyList() {
+        const list = this.active.concat(this.expired).map(decorate)
+        if (this.expired.length) {
+            const first = list[this.active.length]
+            first.sectionTitle = '已截止'
+            first.sectionNote = '超过 ' + repo.EXPIRED_KEEP_DAYS + ' 天自动收起'
+        }
+        const activeDone = this.active.length >= this.activeTotal
+        const empty =
+            this.data.sort === 'deadline'
+                ? {
+                      title: '眼下没有未截止的机会',
+                      desc: '「快截止」只列今天及以后还有截止日期；切回「最新发布」看全部',
+                  }
+                : { title: '没有匹配的通知', desc: '换个关键词，或把分类切回「全部」' }
         this.setData({
             viewState: list.length ? 'ready' : 'empty',
             list,
-            total: res.total,
-            hasMore: list.length < res.total,
+            total: this.activeTotal + this.expiredTotal,
+            hasMore: !activeDone || !this.expiredLoaded,
+            emptyTitle: empty.title,
+            emptyDesc: empty.desc,
             errorMsg: '',
         })
     },
@@ -206,26 +266,29 @@ Page({
     async loadMore() {
         if (!this.data.hasMore || this.data.loadingMore) return
         this.setData({ loadingMore: true })
-        const page = (this.page || 0) + 1
-        const res = await repo.fetchNotices({
-            category: this.data.category,
-            keyword: this.data.keyword,
-            sort: this.data.sort,
-            page,
-            pageSize: PAGE_SIZE,
-        })
-        this.setData({ loadingMore: false })
-        if (res.error) {
-            wx.showToast({ title: res.error, icon: 'none' })
-            return
+        if (this.active.length < this.activeTotal) {
+            const page = (this.page || 0) + 1
+            const fetch = this.data.sort === 'deadline' ? repo.fetchUpcoming : repo.fetchActive
+            const res = await fetch({
+                category: this.data.category,
+                keyword: this.data.keyword,
+                page,
+                pageSize: PAGE_SIZE,
+            })
+            if (res.error) {
+                this.setData({ loadingMore: false })
+                wx.showToast({ title: res.error, icon: 'none' })
+                return
+            }
+            this.page = page
+            this.active = this.active.concat(res.list)
+            this.activeTotal = res.total
+            if (this.active.length >= this.activeTotal) await this.loadExpired()
+        } else if (!this.expiredLoaded) {
+            await this.loadExpired()
         }
-        this.page = page
-        const merged = this.data.list.concat(res.list.map(decorate))
-        this.setData({
-            list: merged,
-            hasMore: merged.length < res.total,
-            total: res.total,
-        })
+        this.setData({ loadingMore: false })
+        this.applyList()
     },
 
     onKeywordInput(e) {

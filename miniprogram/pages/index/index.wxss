@@ -226,6 +226,27 @@
     background: #f1f4f2;
 }
 
+/* 已截止沉底区：浅灰分隔带，读完「进行中」往下一眼的心理切换 */
+.section {
+    display: flex;
+    align-items: baseline;
+    gap: 12rpx;
+    padding: 16rpx 26rpx 14rpx;
+    background: #f7f9f8;
+    border-top: 1rpx solid #eef2ef;
+}
+
+.section-title {
+    font-size: 24rpx;
+    font-weight: 600;
+    color: #6b7280;
+}
+
+.section-note {
+    font-size: 22rpx;
+    color: #9aa3ad;
+}
+
 .item-top {
     display: flex;
     align-items: center;

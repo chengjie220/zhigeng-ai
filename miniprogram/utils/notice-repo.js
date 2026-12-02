@@ -3,7 +3,7 @@
  * 表 notices 只有 SELECT 策略，客户端改不了内容——采集与更新在数据库侧完成。
  */
 const { cloud } = require('./cloud')
-const { formatDate, deadlineInfo } = require('./format')
+const { formatDate, deadlineInfo, todayISO, shiftISO } = require('./format')
 
 const TABLE = 'notices'
 const LIST_COLUMNS = 'notice_no,title,category,source_name,published_at,deadline_date,deadline_time,summary'
@@ -66,39 +66,88 @@ function toDetail(row) {
 }
 
 /**
- * 列表查询。
- * @param {{category?: string, keyword?: string, sort?: 'latest'|'deadline', page?: number, pageSize?: number}} options
- * @returns {Promise<{list: Array, total: number, error: string}>}
+ * 列表的三段取数。
+ *
+ * 背景：库里长期存在大量已截止通知，按发布时间排会把它们混在首屏，
+ * 让人以为「全是过期的」。所以拆成三段：
+ *   active   —— 没写截止，或截止日 >= 今天；按发布时间倒序（主序列）
+ *   expired  —— 截止日在 [今天-6, 今天) 之间；沉底展示，按截止日倒序
+ *   早于「今天-6」的一律不取，等于截止一周后自动收起（数据还在库里，日历仍可回看）
+ *   upcoming —— 「快截止」用：只取今天及以后有截止日的，按截止日升序
+ * 三段互斥，条数相加即用户能看到的全部。
  */
-async function fetchNotices(options) {
+const EXPIRED_KEEP_DAYS = 7
+
+function activeCutoff(today) {
+    return shiftISO(today || todayISO(), -(EXPIRED_KEEP_DAYS - 1))
+}
+
+/** 分类 / 关键词这些共用筛选条件 */
+function baseQuery(opt) {
+    let query = cloud.database.from(TABLE).select(LIST_COLUMNS, { count: 'exact' })
+    if (opt.category && opt.category !== '全部') {
+        query = query.eq('category', opt.category)
+    }
+    if (opt.keyword) {
+        const kw = String(opt.keyword).replace(/[%,()]/g, '')
+        if (kw) query = query.or('title.ilike.%' + kw + '%,summary.ilike.%' + kw + '%')
+    }
+    return query
+}
+
+function unpack(res, label) {
+    if (res.error) return { list: [], total: 0, error: describeError(res.error) || label + '失败' }
+    return { list: (res.data || []).map(toNotice), total: res.count || 0, error: '' }
+}
+
+/** 主序列：未截止 + 未写明截止 */
+async function fetchActive(options) {
     const opt = options || {}
     const page = opt.page || 0
     const pageSize = opt.pageSize || 20
     const from = page * pageSize
-
+    const today = opt.today || todayISO()
     try {
-        let query = cloud.database.from(TABLE).select(LIST_COLUMNS, { count: 'exact' })
+        const query = baseQuery(opt)
+            .or('deadline_date.is.null,deadline_date.gte.' + today)
+            .order('published_at', { ascending: false })
+        const res = await withTimeout(query.range(from, from + pageSize - 1), '查询通知超时')
+        return unpack(res, '查询通知')
+    } catch (err) {
+        return { list: [], total: 0, error: describeError(err) }
+    }
+}
 
-        if (opt.category && opt.category !== '全部') {
-            query = query.eq('category', opt.category)
-        }
-        if (opt.keyword) {
-            const kw = String(opt.keyword).replace(/[%,()]/g, '')
-            if (kw) query = query.or('title.ilike.%' + kw + '%,summary.ilike.%' + kw + '%')
-        }
+/** 沉底区：刚过期一周内的，按截止日倒序（刚过期的在前） */
+async function fetchExpired(options) {
+    const opt = options || {}
+    const limit = opt.limit || 30
+    const today = opt.today || todayISO()
+    try {
+        const query = baseQuery(opt)
+            .gte('deadline_date', activeCutoff(today))
+            .lt('deadline_date', today)
+            .order('deadline_date', { ascending: false })
+        const res = await withTimeout(query.range(0, limit - 1), '查询已截止通知超时')
+        return unpack(res, '查询已截止通知')
+    } catch (err) {
+        return { list: [], total: 0, error: describeError(err) }
+    }
+}
 
-        if (opt.sort === 'deadline') {
-            // 只排有截止日期的，没写日期的不参与「快截止」
-            query = query.not('deadline_date', 'is', null).order('deadline_date', { ascending: true })
-        } else {
-            query = query.order('published_at', { ascending: false })
-        }
-
-        const { data, count, error } = await withTimeout(query.range(from, from + pageSize - 1), '查询通知超时')
-        if (error) {
-            return { list: [], total: 0, error: describeError(error) || '云端查询失败' }
-        }
-        return { list: (data || []).map(toNotice), total: count || 0, error: '' }
+/** 快截止：只排还没截止的，没写日期的天然不参与 */
+async function fetchUpcoming(options) {
+    const opt = options || {}
+    const page = opt.page || 0
+    const pageSize = opt.pageSize || 20
+    const from = page * pageSize
+    const today = opt.today || todayISO()
+    try {
+        const query = baseQuery(opt)
+            .gte('deadline_date', today)
+            .order('deadline_date', { ascending: true })
+        const res = await withTimeout(query.range(from, from + pageSize - 1), '查询快截止通知超时')
+        return unpack(res, '查询快截止通知')
     } catch (err) {
         return { list: [], total: 0, error: describeError(err) }
     }
@@ -240,7 +289,10 @@ async function countUnread(lastSeen, muted, keywords) {
 
 module.exports = {
     CATEGORIES,
-    fetchNotices,
+    EXPIRED_KEEP_DAYS,
+    fetchActive,
+    fetchExpired,
+    fetchUpcoming,
     fetchByDay,
     fetchByRange,
     fetchDetail,

@@ -15,11 +15,18 @@ from app.services.attachment_text import read_attachment_text
 
 router = APIRouter()
 
+# 截止后保留 7 天（含截止当天）：再早的不再进列表，数据仍保留，日历和详情页可回看。
+STALE_KEEP_DAYS = 7
+
 
 def _today_bounds() -> tuple[str, str]:
     today = date.today()
     week = today + timedelta(days=7)
     return today.isoformat(), week.isoformat()
+
+
+def _stale_cutoff() -> str:
+    return (date.today() - timedelta(days=STALE_KEEP_DAYS - 1)).isoformat()
 
 
 def _to_item(n: Notice, source_name: str) -> NoticeItem:
@@ -107,10 +114,25 @@ def list_notices(
     elif deadline_status == "upcoming":
         stmt = stmt.where(Notice.deadline_date > week)
 
+    # 默认视图不展示「截止超过一周」的旧机会，否则首屏全是过期信息。
+    # 用户主动筛「已截止」时不隐藏——那次查询本身就是来找历史的。
+    if deadline_status != "expired":
+        stmt = stmt.where(
+            or_(Notice.deadline_date.is_(None), Notice.deadline_date >= _stale_cutoff())
+        )
+
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
 
     if sort == "published":
-        stmt = stmt.order_by(Notice.published_at.desc(), Notice.id.desc())
+        # 最新发布：已截止的统一沉底，组内仍按发布时间倒序
+        stmt = stmt.order_by(
+            case(
+                (or_(Notice.deadline_date.is_(None), Notice.deadline_date >= today), 0),
+                else_=1,
+            ).asc(),
+            Notice.published_at.desc(),
+            Notice.id.desc(),
+        )
     else:
         # 最近截止优先：未截止按日期升序 → 已截止（刚过期在前）→ 无日期最后
         group = case(

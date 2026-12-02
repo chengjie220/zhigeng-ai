@@ -49,6 +49,15 @@ function deadlineInfo(iso, time) {
     return { state: 'normal', text: formatDate(iso) + clock + ' 截止' }
 }
 
+/** ISO 日期加减天数 → YYYY-MM-DD。用 UTC 算，绕开夏令时和设备时区差异 */
+function shiftISO(iso, days) {
+    const p = parts(iso)
+    if (!p) return iso
+    const d = new Date(Date.UTC(p.year, p.month - 1, p.day))
+    d.setUTCDate(d.getUTCDate() + days)
+    return d.getUTCFullYear() + '-' + pad(d.getUTCMonth() + 1) + '-' + pad(d.getUTCDate())
+}
+
 /** 今天日期串 YYYY-MM-DD，用作日历基准 */
 function todayISO() {
     const now = new Date()
@@ -79,6 +88,7 @@ module.exports = {
     formatDate,
     deadlineInfo,
     todayISO,
+    shiftISO,
     isoOf,
     startOfWeek,
     addDays,

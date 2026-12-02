@@ -103,6 +103,49 @@ def test_deadline_sort_order(client):
     assert titles.index("近期") < titles.index("远期") < titles.index("过期") < titles.index("无日期")
 
 
+def test_stale_expired_hidden_by_default(client):
+    """截止超过一周的不再进默认列表；主动筛「已截止」时仍能查到（历史仍可翻）。"""
+    today = date.today()
+    _seed_notice(
+        title="十天前截止", original_url="https://example.com/20",
+        deadline_date=(today - timedelta(days=10)).isoformat(),
+    )
+    _seed_notice(
+        title="两天前截止", original_url="https://example.com/21",
+        deadline_date=(today - timedelta(days=2)).isoformat(),
+    )
+
+    titles = [i["title"] for i in client.get("/api/v1/notices", params={"sort": "published"}).json()["items"]]
+    assert "两天前截止" in titles
+    assert "十天前截止" not in titles
+
+    expired = client.get("/api/v1/notices", params={"deadline_status": "expired"}).json()
+    assert [i["title"] for i in expired["items"]].count("十天前截止") == 1
+    assert expired["total"] == 2
+
+
+def test_published_sort_sinks_expired(client):
+    """最新发布排序：已截止的即使发布时间最新也沉底，未截止组内按发布时间倒序。"""
+    today = date.today()
+    _seed_notice(
+        title="刚过期", original_url="https://example.com/22",
+        published_at=today.isoformat(),
+        deadline_date=(today - timedelta(days=1)).isoformat(),
+    )
+    _seed_notice(
+        title="进行中", original_url="https://example.com/23",
+        published_at=(today - timedelta(days=5)).isoformat(),
+    )
+    _seed_notice(
+        title="无截止", original_url="https://example.com/24",
+        published_at=(today - timedelta(days=3)).isoformat(), deadline_date=None,
+    )
+
+    titles = [i["title"] for i in client.get("/api/v1/notices", params={"sort": "published"}).json()["items"]]
+    assert titles[0] == "无截止"
+    assert titles[-1] == "刚过期"
+
+
 def test_notice_detail_and_evidence(client):
     nid = _seed_notice(
         title="详情通知", original_url="https://example.com/11",
