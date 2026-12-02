@@ -100,6 +100,24 @@
 - 收藏列表按截止时间排序，已下架通知友好提示
 - 全站骨架屏 / 空态 / 错误重试 / 移动端适配
 
+## 微信小程序（`miniprogram/`）
+
+移动端另有一版原生小程序「校园机会雷达」，与网站并列同一个仓库，共用同一套采集数据，但**运行方式不同**：
+
+- **不直连本站接口**。本站 API 由访问码网关保护，小程序带不了这个凭证，所以数据落在小程序自己的云数据库，由脚本从本站点同步过去
+- **功能对齐网站**：搜索与分类筛选、通知全文、本周日历（含农历/节气）、待办与提醒、问知更、按来源订阅与未读提示
+- **提醒方式**：小程序没有本地通知与推送通道，所以待办写入**手机系统日历**，由系统到点响铃；关掉微信也会响
+- **订阅是本地计数**，不是推送：打开小程序时才按 `created_at` 比对并给出未读角标
+
+```bash
+cd miniprogram
+npm install
+# 用微信开发者工具打开本目录 → 工具 → 构建 npm
+node scripts/sync-notices.js        # 从本站同步新通知（只新增，不覆盖）
+```
+
+细节、数据表结构与发布前检查见 [`miniprogram/README.md`](miniprogram/README.md)。
+
 ## 技术栈
 
 前端：Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Axios（Sass）· lunar-javascript（农历与节气）· Vitest + @vue/test-utils
@@ -121,7 +139,12 @@
 │   └── tests/             # Vitest 单元测试（18 个文件 / 152 个用例）
 ├── backend/               # 后端工程（FastAPI + 采集适配器 + AI 解析 + 定时同步）
 │   ├── app/               # api / models / crawlers（含 generic）/ services（含 source_discovery）/ jobs
-│   └── tests/             # pytest（62 个用例，含真实 HTML 夹具）
+│   └── tests/             # pytest（64 个用例，含真实 HTML 夹具）
+├── miniprogram/           # 微信小程序（原生，独立云数据库，见 miniprogram/README.md）
+│   ├── pages/             # 机会 / 详情 / 日历 / 问知更 / 待办 / 订阅 / 我的
+│   ├── utils/             # 云查询、待办、农历、收藏、订阅、问答检索
+│   ├── scripts/           # 同步脚本、来源申请处理、图标生成
+│   └── assets/            # tabBar 图标与小程序头像
 ├── docs/                  # 测试与用户反馈记录、中期检查材料
 └── preview/               # 界面截图（Mock 与真实数据模式）
 ```

@@ -1,0 +1,81 @@
+<view class="page">
+    <scroll-view class="chat" scroll-y scroll-into-view="{{scrollTo}}" scroll-with-animation>
+        <!-- 开场 -->
+        <view wx:if="{{!messages.length}}" class="intro">
+            <view class="intro-badge">问知更</view>
+            <text class="intro-title">学校的通知，问你一句话就够</text>
+            <text class="intro-desc">我只依据抓取到的校内通知回答，找不到的会直说，不会编。</text>
+
+            <view class="tips">
+                <view
+                    wx:for="{{tips}}"
+                    wx:key="*this"
+                    class="tip"
+                    data-text="{{item}}"
+                    bindtap="onTipTap"
+                >{{item}}</view>
+            </view>
+
+            <text wx:if="{{modelError}}" class="intro-error">{{modelError}}</text>
+        </view>
+
+        <!-- 对话 -->
+        <view wx:for="{{messages}}" wx:key="index" class="msg msg-{{item.role}}">
+            <view wx:if="{{item.role === 'user'}}" class="bubble bubble-user">
+                <text>{{item.text}}</text>
+            </view>
+
+            <block wx:else>
+                <view class="bubble bubble-bot">
+                    <view wx:if="{{item.thinking && !item.text}}" class="typing">
+                        <text class="typing-dot"></text>
+                        <text class="typing-dot"></text>
+                        <text class="typing-dot"></text>
+                    </view>
+                    <text wx:else class="answer">{{item.text}}</text>
+                </view>
+
+                <!-- 引用 -->
+                <view wx:if="{{item.citations.length}}" class="cites">
+                    <text class="cites-label">依据这些通知</text>
+                    <view
+                        wx:for="{{item.citations}}"
+                        wx:for-item="c"
+                        wx:key="id"
+                        class="cite"
+                        data-id="{{c.id}}"
+                        bindtap="openCitation"
+                    >
+                        <text class="cite-no">{{c.index}}</text>
+                        <view class="cite-body">
+                            <text class="cite-title">{{c.title}}</text>
+                            <view class="cite-meta">
+                                <text class="cite-cat">{{c.category}}</text>
+                                <text wx:if="{{c.deadlineText}}" class="cite-deadline">{{c.deadlineText}}</text>
+                            </view>
+                        </view>
+                    </view>
+                </view>
+            </block>
+        </view>
+
+        <view id="chat-end" class="chat-end"></view>
+    </scroll-view>
+
+    <!-- 输入 -->
+    <view class="composer">
+        <input
+            class="composer-input"
+            value="{{question}}"
+            placeholder="问点什么，比如：有没有设计类竞赛"
+            placeholder-class="composer-ph"
+            confirm-type="send"
+            bindinput="onInput"
+            bindconfirm="onSend"
+            adjust-position
+        />
+        <view class="composer-send {{asking || !question ? 'composer-send-off' : ''}}" bindtap="onSend">
+            {{asking ? '…' : '发送'}}
+        </view>
+    </view>
+</view>

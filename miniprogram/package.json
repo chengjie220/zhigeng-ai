@@ -1,0 +1,10 @@
+{
+  "name": "zhigeng-mini",
+  "version": "1.0.0",
+  "private": true,
+  "description": "知更AI校园机会雷达 · 微信小程序",
+  "dependencies": {
+    "@tencent-ai/workbuddy-cloud-sdk": "dev",
+    "lunar-javascript": "^1.7.8"
+  }
+}

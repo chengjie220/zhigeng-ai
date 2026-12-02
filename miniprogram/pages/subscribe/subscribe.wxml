@@ -1,0 +1,123 @@
+<view class="page">
+    <view class="head">
+        <text class="head-title">订阅哪些来源</text>
+        <text class="head-desc">勾上的平台有新通知时，会在「机会」页顶部提示你。只记在这台手机上，不上传。</text>
+    </view>
+
+    <view wx:if="{{viewState === 'loading'}}" class="state">
+        <view class="spinner"></view>
+        <text class="state-title">正在读取来源</text>
+    </view>
+
+    <view wx:elif="{{viewState === 'error'}}" class="state">
+        <text class="state-title">没读到来源列表</text>
+        <text class="state-desc">{{errorMsg}}</text>
+        <view class="state-retry" bindtap="retry">重试</view>
+    </view>
+
+    <block wx:else>
+        <view class="bar">
+            <text class="bar-hint">{{allOn ? '全部来源都在订阅（含以后新增的）' : '已忽略 ' + mutedCount + ' 个来源'}}</text>
+            <view class="bar-actions">
+                <text class="bar-btn" bindtap="selectAll">全部订阅</text>
+                <text class="bar-btn" bindtap="selectNone">全部忽略</text>
+            </view>
+        </view>
+
+        <view class="list">
+            <view
+                wx:for="{{sources}}"
+                wx:key="name"
+                class="src"
+                data-name="{{item.name}}"
+                bindtap="toggle"
+            >
+                <view class="src-check {{item.on ? 'src-check-on' : ''}}">
+                    <text wx:if="{{item.on}}" class="src-tick">✓</text>
+                </view>
+                <view class="src-body">
+                    <text class="src-name">{{item.short}}</text>
+                    <text wx:if="{{item.short !== item.name}}" class="src-full">{{item.name}}</text>
+                </view>
+                <text class="src-count">{{item.count}}</text>
+            </view>
+        </view>
+
+        <!-- 手动添加关注词 -->
+        <view class="kw">
+            <view class="kw-head">
+                <text class="kw-title">自己加关注词</text>
+                <text class="kw-count">{{keywords.length}}/{{maxKeywords}}</text>
+            </view>
+            <text class="kw-desc">加了关注词后，只统计标题或摘要里出现这些词的更新。比如你只关心竞赛，可以加「挑战杯」「数学建模」。</text>
+
+            <view class="kw-row">
+                <input
+                    class="kw-input"
+                    value="{{keywordInput}}"
+                    placeholder="输入一个词，比如 挑战杯"
+                    placeholder-class="kw-ph"
+                    maxlength="20"
+                    confirm-type="done"
+                    bindinput="onKeywordInput"
+                    bindconfirm="addKeyword"
+                />
+                <view class="kw-add {{keywordInput ? '' : 'kw-add-off'}}" bindtap="addKeyword">添加</view>
+            </view>
+
+            <view wx:if="{{keywords.length}}" class="kw-chips">
+                <view wx:for="{{keywords}}" wx:key="*this" class="kw-chip">
+                    <text class="kw-chip-text">{{item}}</text>
+                    <text class="kw-x" data-kw="{{item}}" catchtap="removeKeyword">×</text>
+                </view>
+            </view>
+            <text wx:else class="kw-empty">还没加关注词，现在按上面勾选的来源全部统计</text>
+        </view>
+
+        <!-- 添加其他网站 -->
+        <view class="site">
+            <view class="kw-head">
+                <text class="kw-title">添加其他网站</text>
+                <text class="site-help" bindtap="copyTip">该填什么网址？</text>
+            </view>
+            <text class="kw-desc">填别的学院、别的学校的通知列表页。提交后由后台每天采集一次，接上之后会自动出现在上面的来源里。</text>
+
+            <input
+                class="site-input"
+                value="{{siteName}}"
+                placeholder="给它起个名字，比如 教务处"
+                placeholder-class="kw-ph"
+                maxlength="30"
+                bindinput="onSiteNameInput"
+            />
+            <input
+                class="site-input"
+                value="{{siteUrl}}"
+                placeholder="https://jwc.cdu.edu.cn/tzgg.htm"
+                placeholder-class="kw-ph"
+                maxlength="200"
+                bindinput="onSiteUrlInput"
+            />
+
+            <view class="site-submit {{siteBusy ? 'kw-add-off' : ''}}" bindtap="submitSite">
+                {{siteBusy ? '提交中…' : '提交申请'}}
+            </view>
+
+            <view wx:if="{{requests.length}}" class="site-list">
+                <text class="site-list-title">最近提交</text>
+                <view wx:for="{{requests}}" wx:key="id" class="site-item">
+                    <view class="site-item-main">
+                        <text class="site-item-name">{{item.name}}</text>
+                        <text class="site-item-url">{{item.url}}</text>
+                    </view>
+                    <text class="site-status {{item.done ? 'site-status-on' : ''}} {{item.failed ? 'site-status-bad' : ''}}">{{item.statusText}}</text>
+                </view>
+            </view>
+        </view>
+
+        <view class="note">
+            <text class="note-line">· 微信不允许小程序在后台主动推送，所以这里做的是「打开时提示」，不是消息通知。</text>
+            <text class="note-line">· 如果关心某个截止日期，把它加入待办并写入手机日历，那样到点系统会响。</text>
+        </view>
+    </block>
+</view>

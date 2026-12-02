@@ -1,0 +1,209 @@
+const repo = require('../../utils/notice-repo')
+const subs = require('../../utils/subscriptions')
+const { todayHeadline } = require('../../utils/festivals')
+
+const PAGE_SIZE = 15
+
+const CATEGORY_COLOR = {
+    竞赛: '#2e7d60',
+    活动: '#d98324',
+    公示: '#6b7280',
+    招投标: '#3d8f9e',
+    考试安排: '#7c5cbf',
+    选课成绩: '#a9681a',
+}
+
+function decorate(item) {
+    const color = CATEGORY_COLOR[item.category] || '#8a9199'
+    return Object.assign({}, item, { categoryColor: color })
+}
+
+Page({
+    data: {
+        viewState: 'loading',
+        headline: '',
+        keyword: '',
+        category: '全部',
+        categories: repo.CATEGORIES,
+        sort: 'latest',
+        list: [],
+        total: 0,
+        hasMore: false,
+        loadingMore: false,
+        errorMsg: '',
+        // 未读提示（本地订阅）
+        newCount: 0,
+        showNewTip: false,
+        hasKeywords: false,
+    },
+
+    onLoad() {
+        this.page = 0
+        subs.ensureInited()
+        this.setData({ headline: todayHeadline(new Date()) })
+        this.load(true)
+        this.checkUnread()
+        // 兜底：真机上请求若既不成功也不报错（域名被拦、网络黑洞），避免永远转圈
+        this.guard = setTimeout(() => {
+            if (this.data.viewState === 'loading') {
+                this.setData({
+                    viewState: 'error',
+                    errorMsg: '等了 15 秒还没读到数据，可能是手机网络到云端不通',
+                })
+            }
+        }, 15000)
+    },
+
+    onShow() {
+        if (this.page === undefined) return
+        subs.ensureInited()
+        this.checkUnread()
+    },
+
+    /** 数一下订阅范围内有多少条是上次之后新入库的 */
+    async checkUnread() {
+        const lastSeen = subs.readLastSeen()
+        if (!lastSeen) return
+        const res = await repo.countUnread(lastSeen, subs.readMuted(), subs.readKeywords())
+        if (res.error) return
+        const n = res.count
+        this.setData({
+            newCount: n,
+            showNewTip: n > 0,
+            hasKeywords: subs.readKeywords().length > 0,
+        })
+        subs.applyBadge(n)
+    },
+
+    /** 用户点了「知道了」：记下已读，收起提示 */
+    dismissNewTip() {
+        subs.markSeen()
+        subs.applyBadge(0)
+        this.setData({ showNewTip: false, newCount: 0 })
+        this.load(true)
+    },
+
+    openSubscribe() {
+        wx.navigateTo({ url: '/pages/subscribe/subscribe' })
+    },
+
+    onUnload() {
+        if (this.guard) clearTimeout(this.guard)
+        if (this.timer) clearTimeout(this.timer)
+    },
+
+    onPullDownRefresh() {
+        subs.markSeen()
+        subs.applyBadge(0)
+        this.setData({ showNewTip: false, newCount: 0 })
+        this.load(true).then(() => wx.stopPullDownRefresh())
+    },
+
+    onReachBottom() {
+        this.loadMore()
+    },
+
+    /** 首次或刷新：回到第一页 */
+    async load(reset) {
+        if (reset) {
+            this.page = 0
+            this.setData({ viewState: this.data.list.length ? 'ready' : 'loading' })
+        }
+        const res = await repo.fetchNotices({
+            category: this.data.category,
+            keyword: this.data.keyword,
+            sort: this.data.sort,
+            page: 0,
+            pageSize: PAGE_SIZE,
+        })
+        if (res.error) {
+            if (this.guard) clearTimeout(this.guard)
+            this.setData({ viewState: this.data.list.length ? 'ready' : 'error', errorMsg: res.error })
+            return
+        }
+        const list = res.list.map(decorate)
+        if (this.guard) clearTimeout(this.guard)
+        this.setData({
+            viewState: list.length ? 'ready' : 'empty',
+            list,
+            total: res.total,
+            hasMore: list.length < res.total,
+            errorMsg: '',
+        })
+    },
+
+    async loadMore() {
+        if (!this.data.hasMore || this.data.loadingMore) return
+        this.setData({ loadingMore: true })
+        const page = (this.page || 0) + 1
+        const res = await repo.fetchNotices({
+            category: this.data.category,
+            keyword: this.data.keyword,
+            sort: this.data.sort,
+            page,
+            pageSize: PAGE_SIZE,
+        })
+        this.setData({ loadingMore: false })
+        if (res.error) {
+            wx.showToast({ title: res.error, icon: 'none' })
+            return
+        }
+        this.page = page
+        const merged = this.data.list.concat(res.list.map(decorate))
+        this.setData({
+            list: merged,
+            hasMore: merged.length < res.total,
+            total: res.total,
+        })
+    },
+
+    onKeywordInput(e) {
+        const keyword = e.detail.value
+        this.setData({ keyword })
+        if (this.timer) clearTimeout(this.timer)
+        this.timer = setTimeout(() => this.load(true), 350)
+    },
+
+    clearKeyword() {
+        if (this.timer) clearTimeout(this.timer)
+        this.setData({ keyword: '' })
+        this.load(true)
+    },
+
+    onCategoryTap(e) {
+        const category = e.currentTarget.dataset.category
+        if (category === this.data.category) return
+        this.setData({ category })
+        this.load(true)
+    },
+
+    onSortTap(e) {
+        const sort = e.currentTarget.dataset.sort
+        if (sort === this.data.sort) return
+        this.setData({ sort })
+        this.load(true)
+    },
+
+    openDetail(e) {
+        const id = e.currentTarget.dataset.id
+        wx.navigateTo({ url: '/pages/detail/detail?id=' + id })
+    },
+
+    openAsk() {
+        wx.navigateTo({ url: '/pages/ask/ask' })
+    },
+
+    retry() {
+        this.setData({ viewState: 'loading', errorMsg: '' })
+        if (this.guard) clearTimeout(this.guard)
+        this.guard = setTimeout(() => {
+            if (this.data.viewState === 'loading') {
+                this.setData({
+                    viewState: 'error',
+                    errorMsg: '等了 15 秒还没读到数据，可能是手机网络到云端不通',
+                })
+            }
+        }, 15000)
+        this.load(true)
+    },
+})

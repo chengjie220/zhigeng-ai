@@ -1,0 +1,75 @@
+<view class="page">
+    <view class="form">
+        <!-- 标题 -->
+        <view class="field">
+            <text class="field-label">要做什么</text>
+            <textarea
+                class="field-input field-textarea"
+                value="{{title}}"
+                placeholder="例如：把挑战杯报名表交了"
+                placeholder-class="field-ph"
+                maxlength="80"
+                auto-height
+                bindinput="onTitleInput"
+            />
+        </view>
+
+        <!-- 日期与时间 -->
+        <view class="field-row">
+            <view class="field field-half">
+                <text class="field-label">哪天</text>
+                <picker mode="date" value="{{date}}" bindchange="onDateChange">
+                    <view class="field-input picker-value">{{date}}</view>
+                </picker>
+            </view>
+            <view class="field field-half">
+                <view class="field-label-row">
+                    <text class="field-label">几点</text>
+                    <text wx:if="{{time}}" class="field-clear" bindtap="clearTime">清除</text>
+                </view>
+                <picker mode="time" value="{{time}}" bindchange="onTimeChange">
+                    <view class="field-input picker-value {{time ? '' : 'picker-empty'}}">{{timeLabel}}</view>
+                </picker>
+            </view>
+        </view>
+
+        <!-- 提醒 -->
+        <view class="field">
+            <text class="field-label">什么时候提醒我</text>
+            <view class="remind-list">
+                <view
+                    wx:for="{{remindOptions}}"
+                    wx:key="value"
+                    class="remind-item {{remind === item.value ? 'remind-on' : ''}}"
+                    data-value="{{item.value}}"
+                    bindtap="onRemindTap"
+                >
+                    <view class="remind-dot"></view>
+                    <text class="remind-text">{{item.label}}</text>
+                </view>
+            </view>
+            <text class="field-hint">选了提醒会写入手机系统日历，到点由系统响铃；微信本身不会推送。</text>
+        </view>
+
+        <!-- 备注 -->
+        <view class="field">
+            <text class="field-label">备注（可不填）</text>
+            <textarea
+                class="field-input field-textarea"
+                value="{{note}}"
+                placeholder="地点、要带的东西、联系人…"
+                placeholder-class="field-ph"
+                maxlength="200"
+                auto-height
+                bindinput="onNoteInput"
+            />
+        </view>
+    </view>
+
+    <view class="footer">
+        <view class="btn-primary {{saving ? 'btn-disabled' : ''}}" bindtap="onSave">
+            {{editing ? '保存修改' : '添加待办'}}
+        </view>
+        <view wx:if="{{editing}}" class="btn-danger" bindtap="onDelete">删除这条待办</view>
+    </view>
+</view>

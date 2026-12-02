@@ -1,0 +1,102 @@
+<view class="page">
+    <view class="hero">
+        <view class="hero-top">
+            <text class="hero-sub">{{headline}}</text>
+        </view>
+        <view class="hero-nav">
+            <text class="nav-btn" data-offset="-1" bindtap="goWeek">‹ 上周</text>
+            <text class="nav-range">{{rangeLabel}}</text>
+            <text class="nav-btn" data-offset="1" bindtap="goWeek">下周 ›</text>
+        </view>
+        <view class="stat-row">
+            <text class="stat-item"><text class="stat-num">{{weekNoticeTotal}}</text> 个截止</text>
+            <text wx:if="{{weekTodoTotal}}" class="stat-item">
+                <text class="stat-num">{{weekTodoDone}}</text>/{{weekTodoTotal}} 件待办
+            </text>
+            <text wx:if="{{weekFestivals.length}}" class="stat-fest">✦ {{weekFestivals}}</text>
+        </view>
+        <view class="tools">
+            <view class="tool tool-primary" bindtap="addTodo">
+                <text class="tool-plus">＋</text>
+                <text>加待办</text>
+            </view>
+            <view class="tool" bindtap="syncWeek">
+                <text class="tool-ico">◷</text>
+                <text>{{syncing ? '写入中…' : '写入手机日历'}}</text>
+            </view>
+            <view wx:if="{{!isCurrentWeek}}" class="tool" bindtap="goToday">回到本周</view>
+        </view>
+    </view>
+
+    <view wx:if="{{viewState === 'loading'}}" class="state">
+        <view class="spinner"></view>
+        <text class="state-title">正在铺这一周</text>
+    </view>
+
+    <view wx:elif="{{viewState === 'error'}}" class="state">
+        <text class="state-title">这一周没加载出来</text>
+        <text class="state-desc">{{errorMsg}}</text>
+        <view class="state-retry" bindtap="retry">重试</view>
+    </view>
+
+    <view wx:else class="days">
+        <view
+            wx:for="{{days}}"
+            wx:key="date"
+            class="day {{item.isToday ? 'day-today' : ''}} {{item.isPast ? 'day-past' : ''}}"
+        >
+            <view class="day-head mark-{{item.markKind}}">
+                <view class="day-date">
+                    <text class="day-week">{{item.weekday}}</text>
+                    <text class="day-num {{item.isToday ? 'day-num-today' : ''}}">{{item.dayNum}}</text>
+                </view>
+                <view class="day-meta">
+                    <text wx:if="{{item.mark}}" class="day-mark mark-text-{{item.markKind}}">{{item.mark}}</text>
+                    <text wx:else class="day-lunar">农历{{item.lunar}}</text>
+                    <text wx:if="{{item.isToday}}" class="day-today-tag">今天</text>
+                </view>
+                <text class="day-add" data-date="{{item.date}}" catchtap="addTodo">＋</text>
+            </view>
+
+            <view wx:if="{{item.isEmpty}}" class="day-empty">这天空着</view>
+
+            <!-- 我的待办 -->
+            <view
+                wx:for="{{item.todos}}"
+                wx:for-item="td"
+                wx:key="id"
+                class="td {{td.done ? 'td-done' : ''}}"
+            >
+                <view class="td-check {{td.done ? 'td-check-on' : ''}}" data-todoid="{{td.id}}" catchtap="toggleTodo">
+                    <text wx:if="{{td.done}}" class="td-tick">✓</text>
+                </view>
+                <view class="td-body" data-todoid="{{td.id}}" bindtap="openTodo">
+                    <view class="td-line">
+                        <text class="td-title">{{td.title}}</text>
+                        <text wx:if="{{td.time}}" class="td-time">{{td.time}}</text>
+                    </view>
+                    <text wx:if="{{td.note}}" class="td-note">{{td.note}}</text>
+                </view>
+            </view>
+
+            <!-- 通知截止 -->
+            <view
+                wx:for="{{item.items}}"
+                wx:for-item="ev"
+                wx:key="id"
+                class="ev"
+                data-id="{{ev.id}}"
+                bindtap="openDetail"
+                hover-class="ev-hover"
+            >
+                <view class="ev-top">
+                    <text class="ev-cat">{{ev.category}}</text>
+                    <text wx:if="{{ev.deadlineTime}}" class="ev-time">{{ev.deadlineTime}}</text>
+                </view>
+                <text class="ev-title">{{ev.title}}</text>
+            </view>
+        </view>
+
+        <view class="foot">截止时间只取原文写明的日期，没写的不推测着塞进来。</view>
+    </view>
+</view>

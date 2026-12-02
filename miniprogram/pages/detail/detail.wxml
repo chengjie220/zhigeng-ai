@@ -1,0 +1,65 @@
+<view class="page">
+    <view wx:if="{{viewState === 'loading'}}" class="state">
+        <view class="spinner"></view>
+        <text class="state-title">正在打开</text>
+    </view>
+
+    <view wx:elif="{{viewState === 'error'}}" class="state">
+        <text class="state-title">没能打开这条通知</text>
+        <text class="state-desc">{{errorMsg}}</text>
+        <view class="state-retry" bindtap="retry">重试</view>
+    </view>
+
+    <block wx:else>
+        <view class="head">
+            <view class="head-top">
+                <text class="cat">{{notice.category}}</text>
+                <text class="src">{{notice.source}}</text>
+            </view>
+            <text class="title">{{notice.title}}</text>
+            <view class="meta">
+                <text class="meta-item">{{notice.publishedText}} 发布</text>
+                <text wx:if="{{notice.hasDeadline}}" class="meta-deadline deadline-{{notice.deadlineState}}">
+                    {{notice.deadlineText}}
+                </text>
+            </view>
+        </view>
+
+        <view wx:if="{{notice.audience.length}}" class="block">
+            <text class="block-title">适合谁看</text>
+            <view class="tags">
+                <text wx:for="{{notice.audience}}" wx:key="*this" class="tag">{{item}}</text>
+            </view>
+        </view>
+
+        <view wx:if="{{notice.summary}}" class="block">
+            <text class="block-title">一句话概括</text>
+            <text class="summary">{{notice.summary}}</text>
+        </view>
+
+        <view wx:if="{{notice.bodyText}}" class="block">
+            <view class="block-head">
+                <text class="block-title">通知全文</text>
+                <text class="block-count">{{bodyLength}} 字</text>
+            </view>
+            <text class="body">{{notice.bodyText}}</text>
+            <text class="body-note">内容取自学校公开页面，如有出入以原文为准。</text>
+        </view>
+
+        <view class="actions">
+            <view class="action-row">
+                <view class="action-primary" bindtap="addTodo">＋ 加入我的待办</view>
+                <view class="action-fav {{favored ? 'action-fav-on' : ''}}" bindtap="toggleFav">
+                    {{favored ? '★' : '☆'}}
+                </view>
+            </view>
+            <view class="action-secondary" bindtap="copyLink">复制原文链接</view>
+            <text class="action-hint">小程序不能直接打开外站网页，复制后可粘贴到浏览器</text>
+        </view>
+
+        <view wx:if="{{notice.originalUrl}}" class="link-box">
+            <text class="link-label">原文地址</text>
+            <text class="link-url" selectable>{{notice.originalUrl}}</text>
+        </view>
+    </block>
+</view>

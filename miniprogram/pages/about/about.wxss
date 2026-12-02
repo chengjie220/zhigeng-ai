@@ -1,0 +1,356 @@
+.page {
+    min-height: 100vh;
+    padding-bottom: 50rpx;
+}
+
+.hero {
+    display: flex;
+    align-items: center;
+    gap: 24rpx;
+    padding: 44rpx 32rpx 36rpx;
+    background: linear-gradient(160deg, #e8f4ee 0%, #f2f5f4 72%);
+}
+
+.avatar {
+    width: 108rpx;
+    height: 108rpx;
+    flex: none;
+    line-height: 108rpx;
+    text-align: center;
+    font-size: 46rpx;
+    font-weight: 700;
+    color: #ffffff;
+    background: linear-gradient(135deg, #45a883, #2b7159);
+    border-radius: 32rpx;
+    box-shadow: 0 6rpx 18rpx rgba(46, 125, 96, 0.24);
+}
+
+.hero-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.hero-name {
+    display: block;
+    font-size: 34rpx;
+    font-weight: 700;
+    color: #17352a;
+}
+
+.hero-desc {
+    display: block;
+    margin-top: 10rpx;
+    font-size: 23rpx;
+    line-height: 1.6;
+    color: #4f6b60;
+}
+
+.section {
+    margin: 22rpx 24rpx 0;
+    padding: 26rpx 28rpx;
+    background: #ffffff;
+    border-radius: 20rpx;
+    box-shadow: 0 2rpx 12rpx rgba(20, 50, 40, 0.05);
+}
+
+.section-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.section-title {
+    font-size: 27rpx;
+    font-weight: 700;
+    color: #22323a;
+}
+
+.section-count {
+    font-size: 23rpx;
+    color: #a6b0b8;
+}
+
+/* 收藏 */
+.fav-empty {
+    padding: 40rpx 0 20rpx;
+    text-align: center;
+}
+
+.fav-empty-title {
+    display: block;
+    font-size: 27rpx;
+    color: #4a535c;
+}
+
+.fav-empty-desc {
+    display: block;
+    margin-top: 10rpx;
+    font-size: 23rpx;
+    color: #a6b0b8;
+}
+
+.fav-empty-btn {
+    display: inline-block;
+    margin-top: 24rpx;
+    padding: 0 40rpx;
+    height: 68rpx;
+    line-height: 68rpx;
+    font-size: 26rpx;
+    color: #2e7d60;
+    border: 1rpx solid rgba(46, 125, 96, 0.4);
+    border-radius: 34rpx;
+}
+
+.fav {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+    padding: 22rpx 0;
+    border-bottom: 1rpx dashed #eef1f0;
+}
+
+.fav-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.fav-top {
+    display: flex;
+    align-items: center;
+    gap: 14rpx;
+    margin-bottom: 8rpx;
+}
+
+.fav-cat {
+    font-size: 21rpx;
+    font-weight: 700;
+    color: #2e7d60;
+}
+
+.fav-deadline {
+    font-size: 21rpx;
+}
+
+.deadline-today {
+    color: #d64545;
+}
+
+.deadline-soon {
+    color: #d98324;
+}
+
+.deadline-normal {
+    color: #2e7d60;
+}
+
+.deadline-expired,
+.deadline-unknown {
+    color: #a6b0b8;
+}
+
+.fav-title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    font-size: 27rpx;
+    line-height: 1.5;
+    color: #22323a;
+}
+
+.fav-x {
+    flex: none;
+    width: 52rpx;
+    height: 52rpx;
+    line-height: 48rpx;
+    text-align: center;
+    font-size: 32rpx;
+    color: #b6bec4;
+}
+
+.fav-hint {
+    display: block;
+    margin-top: 18rpx;
+    font-size: 21rpx;
+    color: #b6bec4;
+}
+
+/* 键值行 */
+.row {
+    display: flex;
+    align-items: flex-start;
+    gap: 20rpx;
+    padding: 16rpx 0;
+    border-bottom: 1rpx dashed #eef1f0;
+}
+
+.row-k {
+    flex: none;
+    width: 140rpx;
+    font-size: 24rpx;
+    color: #8a9199;
+}
+
+.row-v {
+    flex: 1;
+    font-size: 24rpx;
+    line-height: 1.6;
+    color: #2b3a42;
+}
+
+.note {
+    display: block;
+    margin-top: 18rpx;
+    font-size: 23rpx;
+    line-height: 1.75;
+    color: #6b767e;
+}
+
+.bullet {
+    margin-top: 12rpx;
+    font-size: 23rpx;
+    line-height: 1.6;
+    color: #6b767e;
+}
+
+/* 概览统计 */
+.stats {
+    display: flex;
+    align-items: center;
+    margin: 24rpx 24rpx 0;
+    padding: 30rpx 10rpx;
+    background: #ffffff;
+    border-radius: 22rpx;
+    box-shadow: 0 2rpx 14rpx rgba(31, 45, 61, 0.05);
+}
+
+.stat {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 8rpx;
+}
+
+.stat-num {
+    font-size: 40rpx;
+    font-weight: 700;
+    color: #2e7d60;
+    line-height: 1;
+}
+
+.stat-label {
+    font-size: 22rpx;
+    color: #8a9199;
+}
+
+.stat-line {
+    width: 1rpx;
+    height: 48rpx;
+    background: #eef1f3;
+}
+
+/* 快捷操作 */
+.quick {
+    display: flex;
+    gap: 16rpx;
+    margin: 16rpx 24rpx 0;
+}
+
+.quick-item {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10rpx;
+    padding: 24rpx 0;
+    background: #ffffff;
+    border-radius: 18rpx;
+    box-shadow: 0 2rpx 10rpx rgba(31, 45, 61, 0.04);
+}
+
+.quick-ico {
+    font-size: 30rpx;
+    line-height: 1;
+    color: #2e7d60;
+}
+
+.quick-text {
+    font-size: 23rpx;
+    color: #5b6770;
+}
+
+/* 待办行 */
+.todo-row {
+    display: flex;
+    align-items: center;
+    gap: 16rpx;
+    padding: 24rpx 0;
+    border-bottom: 1rpx solid #f2f4f6;
+}
+
+.todo-row:last-of-type {
+    border-bottom: none;
+}
+
+.todo-dot {
+    width: 14rpx;
+    height: 14rpx;
+    border-radius: 50%;
+    background: #e0b678;
+    flex-shrink: 0;
+}
+
+.todo-overdue .todo-dot {
+    background: #d64545;
+}
+
+.todo-main {
+    flex: 1;
+    min-width: 0;
+}
+
+.todo-title {
+    display: block;
+    font-size: 28rpx;
+    line-height: 1.5;
+    color: #1f2d3d;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.todo-meta {
+    display: flex;
+    align-items: baseline;
+    gap: 14rpx;
+    margin-top: 6rpx;
+}
+
+.todo-date {
+    font-size: 21rpx;
+    color: #9aa4ac;
+}
+
+.todo-overdue .todo-date {
+    color: #d64545;
+    font-weight: 600;
+}
+
+.todo-time {
+    font-size: 21rpx;
+    color: #a9681a;
+}
+
+.todo-arrow {
+    font-size: 32rpx;
+    color: #ccd3d9;
+    flex-shrink: 0;
+}
+
+.footer {
+    margin-top: 40rpx;
+    text-align: center;
+    font-size: 21rpx;
+    color: #c2c9ce;
+}

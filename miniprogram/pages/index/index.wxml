@@ -1,0 +1,107 @@
+<view class="page">
+    <!-- 顶部 -->
+    <view class="hero">
+        <view class="hero-top">
+            <text class="hero-title">校园机会雷达</text>
+            <view class="ask-entry" bindtap="openAsk">
+                <text class="ask-ico">✦</text>
+                <text>问知更</text>
+            </view>
+        </view>
+        <view class="hero-sub-row">
+            <text class="hero-sub">{{headline}}</text>
+            <text class="hero-total">{{total}} 条通知</text>
+        </view>
+    </view>
+
+    <!-- 未读提示：本地订阅算出来的，不是推送 -->
+    <view wx:if="{{showNewTip}}" class="new-tip">
+        <view class="new-tip-dot"></view>
+        <text class="new-tip-text">有 <text class="new-tip-num">{{newCount}}</text> 条新通知{{hasKeywords ? '命中你加的关注词' : '来自你订阅的来源'}}</text>
+        <text class="new-tip-action" bindtap="dismissNewTip">知道了</text>
+    </view>
+
+    <!-- 搜索 -->
+    <view class="search-wrap">
+        <view class="search">
+            <text class="search-icon">⌕</text>
+            <input
+                class="search-input"
+                value="{{keyword}}"
+                placeholder="搜竞赛、讲座、报名…"
+                placeholder-class="search-ph"
+                confirm-type="search"
+                bindinput="onKeywordInput"
+            />
+            <text wx:if="{{keyword}}" class="search-clear" bindtap="clearKeyword">×</text>
+        </view>
+    </view>
+
+    <!-- 分类 -->
+    <scroll-view class="chips" scroll-x enable-flex show-scrollbar="{{false}}">
+        <view
+            wx:for="{{categories}}"
+            wx:key="*this"
+            class="chip {{category === item ? 'chip-on' : ''}}"
+            data-category="{{item}}"
+            bindtap="onCategoryTap"
+        >{{item}}</view>
+    </scroll-view>
+
+    <!-- 排序 -->
+    <view class="sorts">
+        <view class="sort {{sort === 'latest' ? 'sort-on' : ''}}" data-sort="latest" bindtap="onSortTap">最新发布</view>
+        <view class="sort {{sort === 'deadline' ? 'sort-on' : ''}}" data-sort="deadline" bindtap="onSortTap">快截止</view>
+        <text class="sorts-hint">共 {{total}} 条</text>
+    </view>
+
+    <!-- 加载中 -->
+    <view wx:if="{{viewState === 'loading'}}" class="state">
+        <view class="spinner"></view>
+        <text class="state-title">正在读取云端通知</text>
+        <text class="state-desc">第一次打开会稍慢一点，超过 15 秒会自动提示</text>
+    </view>
+
+    <!-- 出错 -->
+    <view wx:elif="{{viewState === 'error'}}" class="state">
+        <text class="state-title">没能加载出来</text>
+        <text class="state-desc">{{errorMsg || '请检查网络后重试'}}</text>
+        <view class="state-retry" bindtap="retry">重新加载</view>
+        <text class="state-hint">仍失败的话：右上角「…」→ 打开调试，会显示具体报错</text>
+    </view>
+
+    <!-- 空 -->
+    <view wx:elif="{{viewState === 'empty'}}" class="state">
+        <text class="state-title">没有匹配的通知</text>
+        <text class="state-desc">换个关键词，或把分类切回「全部」</text>
+    </view>
+
+    <!-- 列表 -->
+    <view wx:else class="list">
+        <view
+            wx:for="{{list}}"
+            wx:key="id"
+            class="item"
+            data-id="{{item.id}}"
+            bindtap="openDetail"
+            hover-class="item-hover"
+        >
+            <view class="item-bar" style="background: {{item.categoryColor}}"></view>
+            <view class="item-main">
+                <view class="item-head">
+                    <text class="item-cat" style="color: {{item.categoryColor}}">{{item.category}}</text>
+                    <text class="item-src">{{item.source}}</text>
+                </view>
+                <text class="item-title">{{item.title}}</text>
+                <text wx:if="{{item.summary}}" class="item-summary">{{item.summary}}</text>
+                <view class="item-foot">
+                    <text class="deadline deadline-{{item.deadlineState}}">{{item.deadlineText}}</text>
+                    <text class="item-date">{{item.publishedText}} 发布</text>
+                </view>
+            </view>
+        </view>
+
+        <view wx:if="{{loadingMore}}" class="more">加载更多…</view>
+        <view wx:elif="{{!hasMore && list.length > 3}}" class="more">已经到底了 · 共 {{total}} 条</view>
+    </view>
+</view>

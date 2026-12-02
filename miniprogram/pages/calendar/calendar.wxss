@@ -1,0 +1,376 @@
+.page {
+    min-height: 100vh;
+    padding-bottom: 50rpx;
+}
+
+/* 顶部 */
+.hero {
+    padding: 30rpx 32rpx 24rpx;
+    background: linear-gradient(160deg, #e8f4ee 0%, #f2f5f4 68%);
+}
+
+.hero-top {
+    margin-bottom: 18rpx;
+}
+
+.hero-sub {
+    display: block;
+    font-size: 24rpx;
+    color: #4f6b60;
+}
+
+.hero-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+.nav-btn {
+    padding: 8rpx 20rpx;
+    font-size: 26rpx;
+    color: #2e7d60;
+    background: rgba(255, 255, 255, 0.72);
+    border-radius: 26rpx;
+}
+
+.nav-range {
+    font-size: 32rpx;
+    font-weight: 700;
+    color: #17352a;
+}
+
+/* 本周小统计 */
+.stat-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 22rpx;
+    margin-top: 18rpx;
+}
+
+.stat-item {
+    font-size: 23rpx;
+    color: #5f7a6e;
+}
+
+.stat-num {
+    font-size: 27rpx;
+    font-weight: 700;
+    color: #2e7d60;
+}
+
+.stat-fest {
+    font-size: 22rpx;
+    font-weight: 600;
+    color: #b03a3a;
+    background: rgba(214, 74, 74, 0.1);
+    padding: 4rpx 14rpx;
+    border-radius: 18rpx;
+}
+
+/* 工具栏 */
+.tools {
+    display: flex;
+    align-items: center;
+    gap: 14rpx;
+    margin-top: 22rpx;
+}
+
+.tool {
+    display: flex;
+    align-items: center;
+    gap: 8rpx;
+    padding: 14rpx 24rpx;
+    font-size: 25rpx;
+    color: #2e7d60;
+    background: rgba(255, 255, 255, 0.85);
+    border-radius: 999rpx;
+    border: 1rpx solid rgba(46, 125, 96, 0.16);
+}
+
+.tool-primary {
+    color: #ffffff;
+    background: linear-gradient(135deg, #359274, #2e7d60);
+    border-color: transparent;
+    box-shadow: 0 6rpx 16rpx rgba(46, 125, 96, 0.22);
+}
+
+.tool-plus {
+    font-size: 28rpx;
+    font-weight: 700;
+    line-height: 1;
+}
+
+.tool-ico {
+    font-size: 26rpx;
+    line-height: 1;
+}
+
+/* 天 */
+.days {
+    padding: 22rpx 24rpx 0;
+}
+
+.day {
+    margin-bottom: 18rpx;
+    padding: 22rpx 24rpx 18rpx;
+    background: #ffffff;
+    border-radius: 20rpx;
+    border-top: 6rpx solid transparent;
+    box-shadow: 0 2rpx 12rpx rgba(20, 50, 40, 0.05);
+}
+
+.day-today {
+    box-shadow: 0 0 0 3rpx rgba(46, 125, 96, 0.35), 0 4rpx 16rpx rgba(46, 125, 96, 0.1);
+}
+
+.day-past {
+    background: #fafbfb;
+}
+
+.mark-holiday {
+    border-top-color: #d64a4a;
+}
+
+.mark-festival {
+    border-top-color: #d98324;
+}
+
+.mark-term {
+    border-top-color: #3d8f9e;
+}
+
+.day-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12rpx;
+    padding-bottom: 14rpx;
+    border-bottom: 1rpx dashed #eef1f0;
+}
+
+.day-date {
+    display: flex;
+    align-items: baseline;
+    gap: 12rpx;
+}
+
+.day-week {
+    font-size: 24rpx;
+    color: #7b858c;
+}
+
+.day-num {
+    font-size: 36rpx;
+    font-weight: 700;
+    color: #1f2329;
+    line-height: 1;
+}
+
+.day-num-today {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 52rpx;
+    height: 52rpx;
+    font-size: 30rpx;
+    color: #ffffff;
+    background: linear-gradient(135deg, #3fa982, #2e7d60);
+    border-radius: 26rpx;
+}
+
+.day-meta {
+    display: flex;
+    align-items: center;
+    gap: 10rpx;
+    flex: 1;
+    justify-content: flex-end;
+    min-width: 0;
+}
+
+.day-lunar {
+    font-size: 22rpx;
+    color: #a6b0b8;
+}
+
+.day-mark {
+    font-size: 21rpx;
+    font-weight: 700;
+    padding: 2rpx 14rpx;
+    border-radius: 20rpx;
+}
+
+.mark-text-holiday {
+    color: #b03a3a;
+    background: rgba(214, 74, 74, 0.12);
+}
+
+.mark-text-festival {
+    color: #a9681a;
+    background: rgba(217, 131, 36, 0.14);
+}
+
+.mark-text-term {
+    color: #2f7f8c;
+    background: rgba(61, 143, 158, 0.13);
+}
+
+.day-today-tag {
+    font-size: 20rpx;
+    font-weight: 600;
+    color: #2e7d60;
+    background: rgba(46, 125, 96, 0.1);
+    padding: 2rpx 12rpx;
+    border-radius: 18rpx;
+}
+
+/* 每天右上角的快速加待办 */
+.day-add {
+    width: 44rpx;
+    height: 44rpx;
+    line-height: 42rpx;
+    text-align: center;
+    font-size: 28rpx;
+    color: #7fa899;
+    background: rgba(46, 125, 96, 0.07);
+    border-radius: 50%;
+    flex-shrink: 0;
+}
+
+.day-empty {
+    padding: 22rpx 0 8rpx;
+    font-size: 23rpx;
+    color: #c2c9ce;
+}
+
+/* 我的待办 */
+.td {
+    display: flex;
+    align-items: flex-start;
+    gap: 16rpx;
+    margin-top: 16rpx;
+    padding: 18rpx 20rpx;
+    background: #fdf9ef;
+    border-left: 6rpx solid #e0b678;
+    border-radius: 12rpx;
+}
+
+.td-check {
+    width: 40rpx;
+    height: 40rpx;
+    margin-top: 2rpx;
+    border: 2rpx solid #d8c39d;
+    border-radius: 50%;
+    background: #ffffff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+}
+
+.td-check-on {
+    border-color: #2e7d60;
+    background: #2e7d60;
+}
+
+.td-tick {
+    font-size: 24rpx;
+    line-height: 1;
+    color: #ffffff;
+}
+
+.td-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.td-line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12rpx;
+}
+
+.td-title {
+    font-size: 27rpx;
+    line-height: 1.5;
+    color: #3a2f1c;
+    flex: 1;
+    min-width: 0;
+}
+
+.td-time {
+    font-size: 21rpx;
+    color: #a08861;
+    flex-shrink: 0;
+}
+
+.td-note {
+    display: block;
+    margin-top: 6rpx;
+    font-size: 22rpx;
+    line-height: 1.55;
+    color: #a89877;
+}
+
+/* 已完成：整条淡出去并加删除线 */
+.td-done {
+    background: #f7f8f8;
+    border-left-color: #cfd6da;
+}
+
+.td-done .td-title {
+    color: #a8b1b8;
+    text-decoration: line-through;
+}
+
+.td-done .td-time,
+.td-done .td-note {
+    color: #bcc4ca;
+}
+
+/* 通知截止 */
+.ev {
+    margin-top: 16rpx;
+    padding: 18rpx 20rpx;
+    background: #f4faf7;
+    border-left: 6rpx solid rgba(46, 125, 96, 0.5);
+    border-radius: 12rpx;
+}
+
+.ev-hover {
+    background: #ecf6f1;
+}
+
+.ev-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 8rpx;
+}
+
+.ev-cat {
+    font-size: 21rpx;
+    font-weight: 700;
+    color: #2e7d60;
+}
+
+.ev-time {
+    font-size: 21rpx;
+    color: #7b858c;
+}
+
+.ev-title {
+    display: block;
+    font-size: 27rpx;
+    line-height: 1.5;
+    color: #22323a;
+}
+
+.foot {
+    padding: 26rpx 12rpx 20rpx;
+    font-size: 22rpx;
+    line-height: 1.7;
+    color: #a6b0b8;
+    text-align: center;
+}

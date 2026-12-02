@@ -1,0 +1,155 @@
+<view class="page">
+    <view class="hero">
+        <view class="avatar">知</view>
+        <view class="hero-text">
+            <text class="hero-name">知更AI · 校园机会雷达</text>
+            <text class="hero-desc">把散在各处的校园通知收成一份能搜、能按期看的清单</text>
+        </view>
+    </view>
+
+    <!-- 概览 -->
+    <view class="stats">
+        <view class="stat" bindtap="goIndex">
+            <text class="stat-num">{{total}}</text>
+            <text class="stat-label">条通知</text>
+        </view>
+        <view class="stat-line"></view>
+        <view class="stat" bindtap="goCalendar">
+            <text class="stat-num">{{todoOpen}}</text>
+            <text class="stat-label">件待办</text>
+        </view>
+        <view class="stat-line"></view>
+        <view class="stat">
+            <text class="stat-num">{{favs.length}}</text>
+            <text class="stat-label">条收藏</text>
+        </view>
+    </view>
+
+    <!-- 快捷操作 -->
+    <view class="quick">
+        <view class="quick-item" bindtap="addTodo">
+            <text class="quick-ico">＋</text>
+            <text class="quick-text">加待办</text>
+        </view>
+        <view class="quick-item" bindtap="goCalendar">
+            <text class="quick-ico">◷</text>
+            <text class="quick-text">看本周</text>
+        </view>
+        <view class="quick-item" bindtap="goAsk">
+            <text class="quick-ico">✦</text>
+            <text class="quick-text">问知更</text>
+        </view>
+        <view class="quick-item" bindtap="goSubscribe">
+            <text class="quick-ico">◎</text>
+            <text class="quick-text">订阅</text>
+        </view>
+    </view>
+
+    <!-- 我的待办 -->
+    <view class="section">
+        <view class="section-head">
+            <text class="section-title">我的待办</text>
+            <text class="section-count" wx:if="{{todoDone}}">已完成 {{todoDone}} 件</text>
+        </view>
+
+        <view wx:if="{{!todoList.length}}" class="fav-empty">
+            <text class="fav-empty-title">还没有待办</text>
+            <text class="fav-empty-desc">在通知详情页点「加入我的待办」，或直接点上面的「加待办」</text>
+            <view class="fav-empty-btn" bindtap="addTodo">加一条</view>
+        </view>
+
+        <view
+            wx:for="{{todoList}}"
+            wx:key="id"
+            class="todo-row {{item.overdue ? 'todo-overdue' : ''}}"
+            data-id="{{item.id}}"
+            bindtap="openTodo"
+        >
+            <view class="todo-dot"></view>
+            <view class="todo-main">
+                <text class="todo-title">{{item.title}}</text>
+                <view class="todo-meta">
+                    <text class="todo-date">{{item.dateText}}</text>
+                    <text wx:if="{{item.time}}" class="todo-time">{{item.time}}</text>
+                </view>
+            </view>
+            <text class="todo-arrow">›</text>
+        </view>
+
+        <text wx:if="{{todoList.length}}" class="fav-hint">只列未完成的，全部在「日历」页里按天排布</text>
+    </view>
+
+    <!-- 收藏 -->
+    <view class="section">
+        <view class="section-head">
+            <text class="section-title">我的收藏</text>
+            <text class="section-count">{{favs.length}} 条</text>
+        </view>
+
+        <view wx:if="{{!favs.length}}" class="fav-empty">
+            <text class="fav-empty-title">还没有收藏</text>
+            <text class="fav-empty-desc">在通知详情页点「☆」，这里就能随时翻出来</text>
+            <view class="fav-empty-btn" bindtap="goIndex">去翻通知</view>
+        </view>
+
+        <view
+            wx:for="{{favs}}"
+            wx:key="id"
+            class="fav"
+            data-id="{{item.id}}"
+            bindtap="openDetail"
+            bindlongpress="removeFav"
+        >
+            <view class="fav-main">
+                <view class="fav-top">
+                    <text class="fav-cat">{{item.category}}</text>
+                    <text class="fav-deadline deadline-{{item.deadlineState}}">{{item.deadlineText}}</text>
+                </view>
+                <text class="fav-title">{{item.title}}</text>
+            </view>
+            <text class="fav-x" catchtap="removeFav" data-id="{{item.id}}">×</text>
+        </view>
+        <text wx:if="{{favs.length}}" class="fav-hint">长按或点右侧 × 可取消收藏</text>
+    </view>
+
+    <!-- 数据说明 -->
+    <view class="section">
+        <text class="section-title">数据说明</text>
+        <view class="row">
+            <text class="row-k">来源</text>
+            <text class="row-v" bindtap="copySource">成都大学官网、创新创业学院、校团委</text>
+        </view>
+        <view class="row">
+            <text class="row-k">当前条数</text>
+            <text class="row-v">{{total}} 条</text>
+        </view>
+        <view class="row">
+            <text class="row-k">更新方式</text>
+            <text class="row-v">每天自动同步新通知</text>
+        </view>
+        <text class="note">
+            截止日期只展示原文明确写出的那天，没写的标「未写明截止」，不做「默认 23:59」这类推断。
+            正文为通知全文，附件与表格请复制原文链接到浏览器查看。
+        </text>
+    </view>
+
+    <!-- 边界 -->
+    <view class="section">
+        <text class="section-title">已知边界</text>
+        <view class="bullet">· 收藏和待办只保存在当前这台手机，换设备不同步。</view>
+        <view class="bullet">· 提醒靠写入手机系统日历实现，微信本身不会推送；到点由系统日历响铃。</view>
+        <view class="bullet">· 小程序不能直接打开外站网页，原文靠复制链接到浏览器。</view>
+        <view class="bullet">· 内容来自学校公开页面，仅供参考；以来源官网为准。</view>
+    </view>
+
+    <!-- 关于 -->
+    <view class="section">
+        <text class="section-title">关于</text>
+        <text class="note">
+            学生参赛作品（成都大学第八届网络创新大赛 · AI 创作挑战赛），非成都大学官方平台。
+            信息采集自公开校园通知页面，著作权归原作者所有；如有错漏或需下架，请联系我们处理。
+        </text>
+    </view>
+
+    <view class="footer">知更AI · 校园机会雷达</view>
+</view>

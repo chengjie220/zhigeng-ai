@@ -1,0 +1,29 @@
+{
+  "description": "知更AI · 校园机会雷达（微信小程序）",
+  "packOptions": {
+    "ignore": [
+      {
+        "type": "folder",
+        "value": ".workbuddy"
+      },
+      {
+        "type": "folder",
+        "value": "node_modules"
+      }
+    ],
+    "include": []
+  },
+  "setting": {
+    "bundle": false,
+    "es6": true,
+    "enhance": true,
+    "minified": true,
+    "postcss": true,
+    "urlCheck": false,
+    "minifyWXML": true
+  },
+  "compileType": "miniprogram",
+  "appid": "wxd9c10b5fe432401c",
+  "projectname": "zhigeng-mini",
+  "miniprogramRoot": "./"
+}

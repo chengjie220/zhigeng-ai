@@ -1,0 +1,250 @@
+.page {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+    box-sizing: border-box;
+    background: #f5f7fa;
+}
+
+.chat {
+    flex: 1;
+    min-height: 0;
+    padding: 24rpx 24rpx 0;
+    box-sizing: border-box;
+}
+
+/* 开场 */
+.intro {
+    padding: 40rpx 8rpx 20rpx;
+}
+
+.intro-badge {
+    display: inline-block;
+    padding: 6rpx 20rpx;
+    font-size: 22rpx;
+    font-weight: 600;
+    color: #2e7d60;
+    background: rgba(46, 125, 96, 0.1);
+    border-radius: 20rpx;
+}
+
+.intro-title {
+    display: block;
+    margin-top: 22rpx;
+    font-size: 40rpx;
+    font-weight: 700;
+    line-height: 1.4;
+    color: #17232b;
+}
+
+.intro-desc {
+    display: block;
+    margin-top: 14rpx;
+    font-size: 26rpx;
+    line-height: 1.7;
+    color: #7b858c;
+}
+
+.intro-error {
+    display: block;
+    margin-top: 24rpx;
+    font-size: 24rpx;
+    color: #c0392b;
+}
+
+.tips {
+    margin-top: 32rpx;
+    display: flex;
+    flex-direction: column;
+    gap: 14rpx;
+}
+
+.tip {
+    padding: 22rpx 26rpx;
+    font-size: 27rpx;
+    color: #3c4a53;
+    background: #ffffff;
+    border-radius: 16rpx;
+    box-shadow: 0 2rpx 10rpx rgba(31, 45, 61, 0.04);
+}
+
+/* 消息 */
+.msg {
+    margin-bottom: 24rpx;
+}
+
+.msg-user {
+    display: flex;
+    justify-content: flex-end;
+}
+
+.bubble {
+    max-width: 82%;
+    padding: 22rpx 26rpx;
+    border-radius: 20rpx;
+    font-size: 28rpx;
+    line-height: 1.7;
+}
+
+.bubble-user {
+    color: #ffffff;
+    background: linear-gradient(135deg, #359274, #2e7d60);
+    border-bottom-right-radius: 6rpx;
+}
+
+.bubble-bot {
+    background: #ffffff;
+    color: #1f2d3d;
+    border-bottom-left-radius: 6rpx;
+    box-shadow: 0 2rpx 12rpx rgba(31, 45, 61, 0.05);
+}
+
+.answer {
+    white-space: pre-wrap;
+}
+
+/* 打字中 */
+.typing {
+    display: flex;
+    align-items: center;
+    gap: 8rpx;
+    height: 40rpx;
+}
+
+.typing-dot {
+    width: 12rpx;
+    height: 12rpx;
+    border-radius: 50%;
+    background: #b9c4cc;
+    animation: blink 1.2s infinite ease-in-out;
+}
+
+.typing-dot:nth-child(2) {
+    animation-delay: 0.2s;
+}
+
+.typing-dot:nth-child(3) {
+    animation-delay: 0.4s;
+}
+
+@keyframes blink {
+    0%, 80%, 100% {
+        opacity: 0.3;
+        transform: scale(0.85);
+    }
+    40% {
+        opacity: 1;
+        transform: scale(1);
+    }
+}
+
+/* 引用 */
+.cites {
+    margin-top: 16rpx;
+    padding-left: 4rpx;
+}
+
+.cites-label {
+    display: block;
+    margin-bottom: 12rpx;
+    font-size: 22rpx;
+    color: #9aa4ac;
+}
+
+.cite {
+    display: flex;
+    gap: 14rpx;
+    padding: 18rpx 20rpx;
+    margin-bottom: 12rpx;
+    background: #ffffff;
+    border-radius: 14rpx;
+    border-left: 5rpx solid rgba(46, 125, 96, 0.55);
+    box-shadow: 0 2rpx 10rpx rgba(31, 45, 61, 0.04);
+}
+
+.cite-no {
+    flex: none;
+    width: 36rpx;
+    height: 36rpx;
+    line-height: 36rpx;
+    text-align: center;
+    font-size: 22rpx;
+    font-weight: 700;
+    color: #ffffff;
+    background: #2e7d60;
+    border-radius: 50%;
+}
+
+.cite-body {
+    flex: 1;
+    min-width: 0;
+}
+
+.cite-title {
+    display: block;
+    font-size: 26rpx;
+    line-height: 1.5;
+    color: #1f2d3d;
+}
+
+.cite-meta {
+    display: flex;
+    gap: 14rpx;
+    margin-top: 6rpx;
+}
+
+.cite-cat {
+    font-size: 21rpx;
+    font-weight: 600;
+    color: #2e7d60;
+}
+
+.cite-deadline {
+    font-size: 21rpx;
+    color: #a9681a;
+}
+
+.chat-end {
+    height: 20rpx;
+}
+
+/* 输入区 */
+.composer {
+    display: flex;
+    align-items: center;
+    gap: 14rpx;
+    padding: 16rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
+    background: rgba(255, 255, 255, 0.97);
+    box-shadow: 0 -2rpx 16rpx rgba(31, 45, 61, 0.06);
+}
+
+.composer-input {
+    flex: 1;
+    height: 80rpx;
+    padding: 0 26rpx;
+    font-size: 28rpx;
+    color: #1f2d3d;
+    background: #f3f6f8;
+    border-radius: 40rpx;
+    box-sizing: border-box;
+}
+
+.composer-ph {
+    color: #b3bcc4;
+}
+
+.composer-send {
+    flex: none;
+    padding: 0 32rpx;
+    height: 80rpx;
+    line-height: 80rpx;
+    font-size: 28rpx;
+    font-weight: 600;
+    color: #ffffff;
+    background: linear-gradient(135deg, #359274, #2e7d60);
+    border-radius: 40rpx;
+}
+
+.composer-send-off {
+    opacity: 0.45;
+}
