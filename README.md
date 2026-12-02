@@ -50,6 +50,9 @@
 - 每张卡片标明「截止」还是「考试时间」等原文用词，点开直达详情核对
 - 同一通知被多个来源转载时按标题归一化合并，避免同一天出现两张一样的卡片
 - 原文没写日期的通知**不会被推测着塞进日历**，这类一律留在「全部通知」里标「待核实」
+- 列头带**农历**与**节日 / 节气**：国庆、春节、中秋这类日子用红色顶条与标签标出，二十四节气淡青显示，
+  页头直接写「今天是什么日子」。日期由 `lunar-javascript` 按当年实历换算，不手抄死表，闰月与节气交接日不会错一天
+- 星期一到星期日优先占满宽度——侧栏「下周以后」一律排到下方，不会把周日挤出横向滚动条
 
 **待办与提醒（自己加的日历事项）**
 - 每列底部「+ 待办」可直接加一条自己的事：标题、日期、时间、备注、提醒时机（当天/提前1小时/提前1天/自定义）
@@ -99,7 +102,7 @@
 
 ## 技术栈
 
-前端：Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Axios（Sass）· Vitest + @vue/test-utils
+前端：Vue 3 + Vite + TypeScript + Element Plus + Vue Router + Axios（Sass）· lunar-javascript（农历与节气）· Vitest + @vue/test-utils
 后端：Python FastAPI + SQLAlchemy + SQLite + HTTPX + BeautifulSoup · AI 结构化提取（OpenAI 兼容接口 + 规则降级）
 
 ## 目录结构
@@ -109,13 +112,13 @@
 ├── frontend/              # 前端工程（Vue 3 + Vite + TS）
 │   ├── src/
 │   │   ├── api/           # 接口层：notices / sources / brief / request，含 Mock 实现
-│   │   ├── components/    # BriefActionCard / SearchBar / FilterPanel / NoticeCard / DeadlineBadge / EmptyState
+│   │   ├── components/    # BriefActionCard / SearchBar / FilterPanel / NoticeCard / DeadlineBadge / EmptyState / AppIcon
 │   │   ├── config/        # categories：三组十四类定义与各自字段模板
 │   │   ├── views/         # 分组首页 / 分类简报 / 全部通知 / 详情 / 信息源 / 收藏 / 关于
-│   │   ├── utils/         # 日期与截止状态、简报行动提取、排序、正文高亮、本地存储
+│   │   ├── utils/         # 日期与截止状态、节日与节气、简报行动提取、排序、正文高亮、本地存储
 │   │   ├── types/         # 前后端共用的数据类型（唯一事实来源）
 │   │   └── styles/        # 设计变量与全局样式
-│   └── tests/             # Vitest 单元测试（17 个文件 / 141 个用例）
+│   └── tests/             # Vitest 单元测试（18 个文件 / 152 个用例）
 ├── backend/               # 后端工程（FastAPI + 采集适配器 + AI 解析 + 定时同步）
 │   ├── app/               # api / models / crawlers（含 generic）/ services（含 source_discovery）/ jobs
 │   └── tests/             # pytest（62 个用例，含真实 HTML 夹具）
@@ -136,7 +139,7 @@ uvicorn app.main:app --port 8000
 cd frontend
 npm install
 npm run dev       # http://localhost:5173
-npm run test      # 单元测试（141 个用例）
+npm run test      # 单元测试（152 个用例）
 npm run build     # 类型检查 + 生产构建
 ```
 
@@ -151,7 +154,7 @@ cd frontend
 npm run test
 ```
 
-覆盖范围：截止状态与日期计算、14 类字段模板与分组归属、用户重点关注类别的本地存储、简报行动文案与倒计时提取、联网搜索与网址探测、列表排序、关键词高亮切分、收藏与订阅的本地存储、Mock 检索/筛选/分页行为、`NoticeCard` 组件渲染与事件、周视图网格与时间排序、问答引用渲染、待办的提醒时刻与周过滤、`.ics` 导出结构、以及示例数据自检（保证每条「原文依据」都能在正文中找到）。用例与手工测试记录见 [`docs/前端测试与用户反馈记录.md`](docs/前端测试与用户反馈记录.md)。
+覆盖范围：截止状态与日期计算、14 类字段模板与分组归属、用户重点关注类别的本地存储、简报行动文案与倒计时提取、联网搜索与网址探测、列表排序、关键词高亮切分、收藏与订阅的本地存储、Mock 检索/筛选/分页行为、`NoticeCard` 组件渲染与事件、周视图网格与时间排序、节日与节气换算（含农历节日不写死日期）、问答引用渲染、待办的提醒时刻与周过滤、`.ics` 导出结构、以及示例数据自检（保证每条「原文依据」都能在正文中找到）。用例与手工测试记录见 [`docs/前端测试与用户反馈记录.md`](docs/前端测试与用户反馈记录.md)。
 
 后端 `cd backend && python -m pytest tests/ -q` 共 62 个用例，除采集与接口外，还专门覆盖三件容易出错的事：**分类只看标题与正文开头**（学院侧栏的「创新创业学院」不会把采购公告带跑）、**附件兜底**（正文为空才去读附件，正文完整不重复下载）、**附件格式边界**（旧版 .doc/.xls 明确提示不支持而不是硬解成乱码）。
 
@@ -173,6 +176,7 @@ npm run test
 - 自定义站点使用通用适配器（按链接与日期启发式识别），命中率低于预置站点的专用适配器；探测面板会先给出样例标题供确认。
 - 附件可直接读取 docx / xlsx / PDF / 纯文本（PDF 依赖 `pypdf`，已列入 requirements）；旧版 `.doc/.xls/.ppt` 与 WPS 私有格式不支持在线预览，界面会明确提示打开原文件。
 - 分类由「标题 + 正文开头 80 字」判定，不看全文：宁可落到「其他通知」进「新发现」组，也不让页脚里的学院名左右分类。
+- 日历只标节日与节气的**当天**，不推断调休与放假安排：哪几天放假以当年国务院公布为准，这里标多了反而误导。
 
 ## 版权与声明
 

@@ -26,4 +26,14 @@ export default defineConfig({
     include: ['tests/**/*.spec.ts'],
     reporters: ['default'],
   },
+  build: {
+    rollupOptions: {
+      output: {
+        // 农历库只服务日历页，单独成块，别拖累首屏
+        manualChunks: {
+          lunar: ['lunar-javascript'],
+        },
+      },
+    },
+  },
 })

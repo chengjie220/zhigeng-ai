@@ -4,12 +4,14 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getWeekEvents } from '@/api/calendar'
 import { getNotices } from '@/api/notices'
+import AppIcon from '@/components/AppIcon.vue'
 import TodoDialog from '@/components/TodoDialog.vue'
 import { useTodos, useTodoReminders } from '@/composables/useTodos'
 import type { CalendarEvent, WeekDay } from '@/types/calendar'
 import type { NoticeItem } from '@/types/notice'
 import type { RemindKind, Todo } from '@/types/todo'
 import { deadlineLabel, formatDate } from '@/utils/date'
+import { dayInfoOf, todayHeadline } from '@/utils/festivals'
 import { buildIcs, icsFileName, toCalendarEvents, todosInRange } from '@/utils/todos'
 import {
   buildWeekDays,
@@ -52,6 +54,28 @@ const calendarEvents = computed<CalendarEvent[]>(() => [
 const days = computed<WeekDay[]>(() => buildWeekDays(monday.value, calendarEvents.value))
 const weekLabel = computed(() => weekRangeLabel(monday.value))
 const isCurrentWeek = computed(() => isSameWeek(monday.value, new Date()))
+
+/** 每一列带上节日/节气与农历，列头就能自己说话 */
+const daysWithMarks = computed(() =>
+  days.value.map((day) => {
+    const info = dayInfoOf(day.date)
+    return { ...day, lunar: info.lunar, marks: info.marks, primary: info.marks[0] }
+  }),
+)
+
+/** 页头那句「今天是什么日子」 */
+const headline = computed(() => todayHeadline(new Date()))
+
+/** 本周会过的节（节气不占这句，避免每周都跳出来） */
+const weekFestivals = computed(() => {
+  const names: string[] = []
+  for (const day of daysWithMarks.value) {
+    for (const mark of day.marks) {
+      if (mark.kind === 'holiday' && !names.includes(mark.name)) names.push(mark.name)
+    }
+  }
+  return names
+})
 
 const deadlineCount = computed(() => calendarEvents.value.filter((e) => e.kind === 'deadline').length)
 const eventCount = computed(() => calendarEvents.value.filter((e) => e.kind === 'event').length)
@@ -202,19 +226,29 @@ onMounted(() => {
       <div class="zg-container">
         <h1>我的本周日历</h1>
         <p class="week-sub">把截止、考试与活动铺到一周上，一眼看清哪天撞车</p>
+        <p class="week-headline">
+          <AppIcon name="sparkle" :size="13" />
+          {{ headline }}
+        </p>
       </div>
     </section>
 
     <div class="zg-container week-body">
       <div class="week-toolbar">
         <div class="week-nav">
-          <el-button text @click="goWeek(-1)">‹ 上一周</el-button>
-          <el-button :disabled="isCurrentWeek" @click="goToday">回到本周</el-button>
-          <el-button text @click="goWeek(1)">下一周 ›</el-button>
+          <el-button text @click="goWeek(-1)"><AppIcon name="chevron-left" :size="15" />上一周</el-button>
+          <el-button :disabled="isCurrentWeek" @click="goToday">
+            <AppIcon name="calendar" :size="14" />回到本周
+          </el-button>
+          <el-button text @click="goWeek(1)">下一周<AppIcon name="chevron-right" :size="15" /></el-button>
         </div>
         <div class="week-tools">
-          <el-button size="small" @click="openCreate(toISODate(new Date()))">+ 添加待办</el-button>
-          <el-button size="small" @click="exportIcs">导出到系统日历</el-button>
+          <el-button size="small" @click="openCreate(toISODate(new Date()))">
+            <AppIcon name="plus" :size="14" />添加待办
+          </el-button>
+          <el-button size="small" @click="exportIcs">
+            <AppIcon name="download" :size="14" />导出到系统日历
+          </el-button>
           <el-button
             v-if="notifySupported && permission !== 'granted'"
             size="small"
@@ -222,9 +256,11 @@ onMounted(() => {
             plain
             @click="onToggleNotify"
           >
-            开启提醒
+            <AppIcon name="bell" :size="14" />开启提醒
           </el-button>
-          <span v-else-if="permission === 'granted'" class="notify-on">提醒已开启</span>
+          <span v-else-if="permission === 'granted'" class="notify-on">
+            <AppIcon name="bell" :size="13" />提醒已开启
+          </span>
         </div>
         <div class="week-range">
           {{ weekLabel }}
@@ -242,6 +278,12 @@ onMounted(() => {
         <span>涉及 <b>{{ noticeCount }}</b> 条通知</span>
         <span class="dot">·</span>
         <span>分布在 <b>{{ activeDays }}</b> 天</span>
+        <template v-if="weekFestivals.length">
+          <span class="dot">·</span>
+          <span class="summary-fest">
+            <AppIcon name="sparkle" :size="12" />本周有 {{ weekFestivals.join('、') }}
+          </span>
+        </template>
       </div>
 
       <el-skeleton v-if="loading" :rows="6" animated />
@@ -266,15 +308,27 @@ onMounted(() => {
           <div class="week-cal">
             <div class="week-grid">
           <div
-            v-for="day in days"
+            v-for="day in daysWithMarks"
             :key="day.date"
             class="week-col"
-            :class="{ today: day.isToday, past: day.isPast }"
+            :class="[
+              { today: day.isToday, past: day.isPast },
+              day.primary ? `day-${day.primary.kind}` : '',
+            ]"
           >
             <header class="col-head">
-              <span class="col-weekday">{{ day.weekday }}</span>
-              <span class="col-day">{{ day.dayNum }}</span>
-              <span v-if="day.isToday" class="col-today-tag">今天</span>
+              <div class="col-head-top">
+                <span class="col-weekday">{{ day.weekday }}</span>
+                <span class="col-day">{{ day.dayNum }}</span>
+                <span v-if="day.isToday" class="col-today-tag">今天</span>
+              </div>
+              <div class="col-head-sub" :title="day.marks.map((m) => m.name).join(' · ')">
+                <span v-if="day.primary" class="mark" :class="`mark-${day.primary.kind}`">
+                  <AppIcon :name="day.primary.kind === 'term' ? 'sun' : 'sparkle'" :size="11" />
+                  {{ day.primary.name }}
+                </span>
+                <span v-else class="col-lunar">农历{{ day.lunar }}</span>
+              </div>
             </header>
 
             <div v-if="day.events.length === 0" class="col-empty">—</div>
@@ -335,7 +389,7 @@ onMounted(() => {
 
           <aside class="week-side">
             <div class="side-head">
-              <h3>下周以后</h3>
+              <h3><AppIcon name="calendar" :size="15" />下周以后</h3>
               <p>本周没排上的，提前看一眼</p>
             </div>
             <div v-if="upcoming.length === 0" class="side-empty">暂时没有更远的截止日期</div>
@@ -392,6 +446,19 @@ onMounted(() => {
   margin: 0;
   color: var(--zg-text-secondary);
 }
+.week-headline {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 12px 0 0;
+  padding: 4px 12px 4px 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #2e7d60;
+  background: rgba(46, 125, 96, 0.09);
+  border: 1px solid rgba(46, 125, 96, 0.16);
+  border-radius: 999px;
+}
 .week-body {
   padding-top: 22px;
 }
@@ -407,6 +474,10 @@ onMounted(() => {
   display: flex;
   align-items: center;
   gap: 4px;
+}
+.week-nav :deep(.el-button),
+.week-tools :deep(.el-button) {
+  gap: 5px;
 }
 .week-range {
   font-size: 16px;
@@ -439,12 +510,24 @@ onMounted(() => {
 .dot {
   opacity: 0.45;
 }
+.summary-fest {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 9px;
+  font-weight: 600;
+  color: #b03a3a;
+  background: rgba(214, 74, 74, 0.1);
+  border-radius: 999px;
+}
 .week-empty-tip {
   margin-bottom: 14px;
 }
+/* 侧栏不再与 7 列并排：容器宽度一旦不够，第 7 列就会被横向滚动吃掉。
+   星期一到星期日优先，侧栏一律排到下面。 */
 .week-main {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 250px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
 }
@@ -454,10 +537,17 @@ onMounted(() => {
   padding-bottom: 4px;
 }
 .week-side {
-  padding: 14px 14px 12px;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  column-gap: 18px;
+  padding: 14px 16px 12px;
   border: 1px solid var(--zg-border, #e8ecef);
   border-radius: 12px;
   background: var(--zg-card, #fff);
+}
+.week-side .side-head,
+.week-side .side-more {
+  grid-column: 1 / -1;
 }
 .side-head h3 {
   margin: 0 0 3px;
@@ -523,28 +613,56 @@ onMounted(() => {
   min-width: 860px;
 }
 .week-col {
+  position: relative;
   min-height: 230px;
   padding: 10px 9px 12px;
   border: 1px solid var(--zg-border, #e8ecef);
+  border-top-width: 3px;
+  border-top-color: transparent;
   border-radius: 12px;
-  background: var(--zg-card, #fff);
+  background-color: var(--zg-card, #fff);
   display: flex;
   flex-direction: column;
   gap: 8px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+/* 列顶色条：有节日/节气的那天一眼可见 */
+.week-col.day-holiday {
+  border-top-color: #d64a4a;
+  background-image: linear-gradient(180deg, rgba(214, 74, 74, 0.06), transparent 78px);
+}
+.week-col.day-festival {
+  border-top-color: #d98324;
+  background-image: linear-gradient(180deg, rgba(217, 131, 36, 0.06), transparent 78px);
+}
+.week-col.day-term {
+  border-top-color: #3d8f9e;
+  background-image: linear-gradient(180deg, rgba(61, 143, 158, 0.055), transparent 78px);
 }
 .week-col.today {
-  border-color: #2e7d60;
-  box-shadow: 0 0 0 1px rgba(46, 125, 96, 0.25);
+  box-shadow: 0 0 0 2px rgba(46, 125, 96, 0.4), 0 8px 20px rgba(46, 125, 96, 0.09);
 }
 .week-col.past {
-  background: rgba(0, 0, 0, 0.015);
+  background-color: rgba(0, 0, 0, 0.015);
 }
 .col-head {
   display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding-bottom: 6px;
+  flex-direction: column;
+  gap: 4px;
+  padding-bottom: 7px;
   border-bottom: 1px dashed var(--zg-border, #e8ecef);
+}
+.col-head-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.col-head-sub {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 18px;
+  overflow: hidden;
 }
 .col-weekday {
   font-size: 12.5px;
@@ -556,13 +674,58 @@ onMounted(() => {
   line-height: 1;
 }
 .week-col.today .col-day {
-  color: #2e7d60;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  height: 26px;
+  padding: 0 5px;
+  font-size: 16px;
+  color: #fff;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #3fa982, #2e7d60);
+  box-shadow: 0 2px 7px rgba(46, 125, 96, 0.3);
+}
+.mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  max-width: 100%;
+  padding: 1px 7px;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.6;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-radius: 999px;
+}
+.mark-holiday {
+  color: #b03a3a;
+  background: rgba(214, 74, 74, 0.13);
+}
+.mark-festival {
+  color: #a9681a;
+  background: rgba(217, 131, 36, 0.15);
+}
+.mark-term {
+  color: #2f7f8c;
+  background: rgba(61, 143, 158, 0.14);
+}
+.col-lunar {
+  font-size: 11px;
+  color: var(--zg-text-secondary);
+  opacity: 0.9;
 }
 .col-today-tag {
   margin-left: auto;
+  padding: 0 7px;
   font-size: 11px;
   font-weight: 600;
+  line-height: 1.7;
   color: #2e7d60;
+  background: rgba(46, 125, 96, 0.1);
+  border-radius: 999px;
 }
 .col-empty {
   flex: 1;
@@ -714,6 +877,9 @@ onMounted(() => {
   flex-wrap: wrap;
 }
 .notify-on {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 12px;
   color: #2e7d60;
 }
@@ -725,22 +891,7 @@ onMounted(() => {
   margin-top: 26px;
 }
 
-/* 侧栏挤占宽度会让第 7 列被横向滚动吃掉，所以窄于 1400 时改为上下堆叠 */
-@media (max-width: 1400px) {
-  .week-main {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  /* 堆叠后条目横向平铺，避免变成又长又窄的一列 */
-  .week-side {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
-    column-gap: 18px;
-  }
-  .side-head,
-  .side-more {
-    grid-column: 1 / -1;
-  }
-}
+/* 窄屏时 7 列换成 2 列 / 1 列，星期顺序不变 */
 @media (max-width: 900px) {
   .week-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
