@@ -1,6 +1,7 @@
 const repo = require('../../utils/notice-repo')
 const subs = require('../../utils/subscriptions')
 const { todayHeadline } = require('../../utils/festivals')
+const { startOfWeek, addDays, isoOf } = require('../../utils/format')
 
 const PAGE_SIZE = 15
 
@@ -13,9 +14,51 @@ const CATEGORY_COLOR = {
     选课成绩: '#a9681a',
 }
 
+/**
+ * 去掉标题末尾的来源站点后缀。
+ * 采集来的标题常带「…培训讲座-成都大学图书馆」，同一来源整屏重复，很吵。
+ * 只在后缀确实是来源名时才截，避免误伤「XX-成大学报」这类正文标题。
+ */
+function cleanTitle(title, source) {
+    const t = (title || '').trim()
+    if (!t || !source) return t
+    const m = t.match(/[-—–|｜]\s*([^-—–|｜]{2,20})$/)
+    if (!m) return t
+    const tail = m[1].trim()
+    if (tail.length < 2) return t
+    if (source.indexOf(tail) < 0 && tail.indexOf(source.split('·')[0].trim()) < 0) return t
+    return t.slice(0, m.index).trim()
+}
+
+/** 来源名只留第一段：「创新创业学院 · 双创通知」→「创新创业学院」 */
+function shortSource(source) {
+    return (source || '').split('·')[0].trim()
+}
+
+/** 把截止文案压成胶囊里能放下的几个字 */
+function shortDeadline(item) {
+    if (!item.hasDeadline) return ''
+    switch (item.deadlineState) {
+        case 'today':
+            return '今天截止'
+        case 'soon': {
+            const m = (item.deadlineText || '').match(/^(\d+)\s*天后/)
+            return m ? m[1] + ' 天后' : '明天截止'
+        }
+        case 'expired':
+            return '已截止'
+        default:
+            return (item.deadlineText || '').slice(0, 5)
+    }
+}
+
 function decorate(item) {
-    const color = CATEGORY_COLOR[item.category] || '#8a9199'
-    return Object.assign({}, item, { categoryColor: color })
+    return Object.assign({}, item, {
+        categoryColor: CATEGORY_COLOR[item.category] || '#8a9199',
+        title: cleanTitle(item.title, item.source),
+        source: shortSource(item.source),
+        deadlineChip: shortDeadline(item),
+    })
 }
 
 Page({
@@ -35,6 +78,8 @@ Page({
         newCount: 0,
         showNewTip: false,
         hasKeywords: false,
+        // 本周截止提示：一条轻量提醒，不是卡片区
+        deadlineTip: null,
     },
 
     onLoad() {
@@ -43,6 +88,7 @@ Page({
         this.setData({ headline: todayHeadline(new Date()) })
         this.load(true)
         this.checkUnread()
+        this.loadDeadlineTip()
         // 兜底：真机上请求若既不成功也不报错（域名被拦、网络黑洞），避免永远转圈
         this.guard = setTimeout(() => {
             if (this.data.viewState === 'loading') {
@@ -58,6 +104,7 @@ Page({
         if (this.page === undefined) return
         subs.ensureInited()
         this.checkUnread()
+        this.loadDeadlineTip()
     },
 
     /** 数一下订阅范围内有多少条是上次之后新入库的 */
@@ -73,6 +120,29 @@ Page({
             hasKeywords: subs.readKeywords().length > 0,
         })
         subs.applyBadge(n)
+    },
+
+    /** 本周截止提示：一次查本周，再在本地分出「今天」几条 */
+    async loadDeadlineTip() {
+        const monday = startOfWeek(new Date())
+        const res = await repo.fetchByRange(isoOf(monday), isoOf(addDays(monday, 6)))
+        if (res.error || !res.list.length) {
+            this.setData({ deadlineTip: null })
+            return
+        }
+        const today = isoOf(new Date())
+        const todayCount = res.list.filter((e) => e.deadlineDate === today).length
+        this.setData({
+            deadlineTip: {
+                text: todayCount
+                    ? '今天有 ' + todayCount + ' 条要截止'
+                    : '本周还有 ' + res.list.length + ' 条要截止',
+            },
+        })
+    },
+
+    openCalendar() {
+        wx.switchTab({ url: '/pages/calendar/calendar' })
     },
 
     /** 用户点了「知道了」：记下已读，收起提示 */
@@ -96,6 +166,7 @@ Page({
         subs.markSeen()
         subs.applyBadge(0)
         this.setData({ showNewTip: false, newCount: 0 })
+        this.loadDeadlineTip()
         this.load(true).then(() => wx.stopPullDownRefresh())
     },
 

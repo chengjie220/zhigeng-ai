@@ -1,6 +1,9 @@
 {
-  "navigationBarTitleText": "校园机会雷达",
-  "enablePullDownRefresh": true,
+  "navigationBarTitleText": "",
+  "navigationBarBackgroundColor": "#e9f5ef",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#e9f5ef",
   "backgroundTextStyle": "dark",
+  "enablePullDownRefresh": true,
   "usingComponents": {}
 }

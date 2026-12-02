@@ -1,17 +1,14 @@
 <view class="page">
-    <!-- 顶部 -->
+    <!-- 顶部：一行品牌 + 一行日期，不再堆统计数字 -->
     <view class="hero">
-        <view class="hero-top">
+        <view class="hero-row">
             <text class="hero-title">校园机会雷达</text>
-            <view class="ask-entry" bindtap="openAsk">
+            <view class="ask" bindtap="openAsk">
                 <text class="ask-ico">✦</text>
                 <text>问知更</text>
             </view>
         </view>
-        <view class="hero-sub-row">
-            <text class="hero-sub">{{headline}}</text>
-            <text class="hero-total">{{total}} 条通知</text>
-        </view>
+        <text class="hero-date">{{headline}}</text>
     </view>
 
     <!-- 未读提示：本地订阅算出来的，不是推送 -->
@@ -48,11 +45,18 @@
         >{{item}}</view>
     </scroll-view>
 
-    <!-- 排序 -->
+    <!-- 排序：只留文字，不占一层背景 -->
     <view class="sorts">
-        <view class="sort {{sort === 'latest' ? 'sort-on' : ''}}" data-sort="latest" bindtap="onSortTap">最新发布</view>
-        <view class="sort {{sort === 'deadline' ? 'sort-on' : ''}}" data-sort="deadline" bindtap="onSortTap">快截止</view>
-        <text class="sorts-hint">共 {{total}} 条</text>
+        <text class="sort {{sort === 'latest' ? 'sort-on' : ''}}" data-sort="latest" bindtap="onSortTap">最新发布</text>
+        <text class="sort {{sort === 'deadline' ? 'sort-on' : ''}}" data-sort="deadline" bindtap="onSortTap">快截止</text>
+        <text class="sorts-count">共 {{total}} 条</text>
+    </view>
+
+    <!-- 本周截止：一条提醒，不是卡片区 -->
+    <view wx:if="{{deadlineTip}}" class="tip" bindtap="openCalendar">
+        <view class="tip-dot"></view>
+        <text class="tip-text">{{deadlineTip.text}}</text>
+        <text class="tip-go">看日历 ›</text>
     </view>
 
     <!-- 加载中 -->
@@ -76,32 +80,37 @@
         <text class="state-desc">换个关键词，或把分类切回「全部」</text>
     </view>
 
-    <!-- 列表 -->
+    <!-- 列表：通栏清单，条目之间用缩进分割线，不用独立卡片 -->
     <view wx:else class="list">
-        <view
-            wx:for="{{list}}"
-            wx:key="id"
-            class="item"
-            data-id="{{item.id}}"
-            bindtap="openDetail"
-            hover-class="item-hover"
-        >
-            <view class="item-bar" style="background: {{item.categoryColor}}"></view>
-            <view class="item-main">
-                <view class="item-head">
-                    <text class="item-cat" style="color: {{item.categoryColor}}">{{item.category}}</text>
-                    <text class="item-src">{{item.source}}</text>
+        <block wx:for="{{list}}" wx:key="id" wx:for-index="idx">
+            <view
+                class="item"
+                data-id="{{item.id}}"
+                bindtap="openDetail"
+                hover-class="item-hover"
+            >
+                <view class="item-top">
+                    <view class="item-cat" style="color: {{item.categoryColor}}">
+                        <view class="item-dot"></view>
+                        <text>{{item.category}}</text>
+                    </view>
+                    <text
+                        wx:if="{{item.deadlineChip}}"
+                        class="dl dl-{{item.deadlineState}}"
+                    >{{item.deadlineChip}}</text>
                 </view>
                 <text class="item-title">{{item.title}}</text>
-                <text wx:if="{{item.summary}}" class="item-summary">{{item.summary}}</text>
                 <view class="item-foot">
-                    <text class="deadline deadline-{{item.deadlineState}}">{{item.deadlineText}}</text>
-                    <text class="item-date">{{item.publishedText}} 发布</text>
+                    <text class="item-src">{{item.source}}</text>
+                    <text class="item-sep">·</text>
+                    <text class="item-date">{{item.publishedText}}</text>
                 </view>
             </view>
-        </view>
-
-        <view wx:if="{{loadingMore}}" class="more">加载更多…</view>
-        <view wx:elif="{{!hasMore && list.length > 3}}" class="more">已经到底了 · 共 {{total}} 条</view>
+            <view wx:if="{{idx < list.length - 1}}" class="divider"></view>
+        </block>
     </view>
+
+    <!-- 加载更多 / 到底提示放在通栏容器之外，避免变成白色卡片的一部分 -->
+    <view wx:if="{{viewState === 'ready' && loadingMore}}" class="more">加载更多…</view>
+    <view wx:if="{{viewState === 'ready' && !loadingMore && !hasMore && list.length > 3}}" class="more">已经到底了 · 共 {{total}} 条</view>
 </view>
