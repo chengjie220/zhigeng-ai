@@ -9,6 +9,8 @@ import type { NoticeDetail } from '@/types/notice'
 import { formatDateFull } from '@/utils/date'
 import { getFavoriteIds, toggleFavorite as toggleFavStore } from '@/utils/favorites'
 import { containsText, splitByKeyword } from '@/utils/highlight'
+import { useTodos } from '@/composables/useTodos'
+import { toISODate } from '@/utils/weekGrid'
 
 const route = useRoute()
 const loading = ref(true)
@@ -202,6 +204,39 @@ function onToggleFavorite() {
   ElMessage.success(favorited.value ? '已加入收藏' : '已取消收藏')
 }
 
+// ---------------- 加入我的待办 ----------------
+
+const { todos, add } = useTodos()
+
+/** 这条通知已经加过待办就不再重复加 */
+const todoOfNotice = computed(() => {
+  const id = detail.value?.id
+  if (!id) return null
+  return todos.value.find((t) => t.noticeId === id) ?? null
+})
+
+function onAddTodo() {
+  const d = detail.value
+  if (!d) return
+  const today = toISODate(new Date())
+  // 原文没写截止日期时不猜一个未来日期，落在今天并说明
+  const date = d.deadline_date || today
+  add({
+    title: d.title,
+    date,
+    time: d.deadline_time,
+    note: d.application_method ? `报名方式：${d.application_method}` : '',
+    remind: 'same-day',
+    remindAt: null,
+    noticeId: d.id,
+  })
+  ElMessage.success(
+    d.deadline_date
+      ? '已加入待办，可在「本周日历」里修改提醒'
+      : '原文没写截止日期，先按今天记下，可在日历里改',
+  )
+}
+
 /** 字段值为空时统一显示「待核实」 */
 function orPending(value: string | null | undefined): string {
   return value && value.trim() ? value : '待核实'
@@ -389,6 +424,10 @@ watch(
           <el-button :type="favorited ? 'warning' : 'default'" @click="onToggleFavorite">
             {{ favorited ? '★ 已收藏' : '☆ 收藏通知' }}
           </el-button>
+          <router-link v-if="todoOfNotice" to="/week">
+            <el-button type="success" plain>✓ 已在待办中，去日历 ↗</el-button>
+          </router-link>
+          <el-button v-else type="success" plain @click="onAddTodo">+ 加入我的待办</el-button>
         </div>
       </section>
     </template>

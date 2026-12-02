@@ -59,12 +59,14 @@ export function buildWeekDays(
   })
 }
 
-/** 同一天内：整日事件（无具体时间，如「截止」）在前，再按时间；同时间截止优先于活动 */
+/** 同一天内：整日事件（无具体时间，如「截止」）在前，再按时间；同时间按 截止 → 待办 → 活动 */
+const KIND_RANK: Record<CalendarEvent['kind'], number> = { deadline: 0, todo: 1, event: 2 }
+
 function compareEvent(a: CalendarEvent, b: CalendarEvent): number {
   const ta = a.time ?? ''
   const tb = b.time ?? ''
   if (ta !== tb) return ta < tb ? -1 : 1
-  if (a.kind !== b.kind) return a.kind === 'deadline' ? -1 : 1
+  if (a.kind !== b.kind) return KIND_RANK[a.kind] - KIND_RANK[b.kind]
   return a.title.localeCompare(b.title, 'zh-CN')
 }
 

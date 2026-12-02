@@ -81,6 +81,29 @@ describe('weekGrid', () => {
     expect(list.map((e) => e.notice_id)).toEqual([2, 1, 3])
   })
 
+  it('同一时刻按 截止 → 待办 → 活动 排序', () => {
+    const days = buildWeekDays(
+      new Date(2026, 10, 23),
+      [
+        event('2026-11-25', { notice_id: 1, kind: 'event', time: null, label: '活动时间' }),
+        event('2026-11-25', { notice_id: 0, todo_id: 'abc', kind: 'todo', time: null, label: '待办' }),
+        event('2026-11-25', { notice_id: 2, kind: 'deadline', time: null }),
+      ],
+      new Date(2026, 10, 23),
+    )
+    expect(days[2].events.map((e) => e.kind)).toEqual(['deadline', 'todo', 'event'])
+  })
+
+  it('有待办的当天也算活跃日', () => {
+    const days = buildWeekDays(
+      new Date(2026, 10, 23),
+      [event('2026-11-26', { notice_id: 0, todo_id: 'x', kind: 'todo', time: '10:00', label: '待办' })],
+      new Date(2026, 10, 23),
+    )
+    expect(days[3].events).toHaveLength(1)
+    expect(days.filter((d) => d.events.length > 0)).toHaveLength(1)
+  })
+
   it('shiftWeek 与 weekRangeLabel', () => {
     const monday = new Date(2026, 10, 23)
     expect(toISODate(shiftWeek(monday, 1))).toBe('2026-11-30')

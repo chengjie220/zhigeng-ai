@@ -1,11 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { getWeekEvents } from '@/api/calendar'
 import { getNotices } from '@/api/notices'
+import TodoDialog from '@/components/TodoDialog.vue'
+import { useTodos, useTodoReminders } from '@/composables/useTodos'
 import type { CalendarEvent, WeekDay } from '@/types/calendar'
 import type { NoticeItem } from '@/types/notice'
+import type { RemindKind, Todo } from '@/types/todo'
 import { deadlineLabel, formatDate } from '@/utils/date'
+import { buildIcs, icsFileName, toCalendarEvents, todosInRange } from '@/utils/todos'
 import {
   buildWeekDays,
   isSameWeek,
@@ -25,15 +30,124 @@ const monday = ref(startOfWeek())
 /** 下周以后最近的几条，本周内容稀疏时页面不至于空着 */
 const upcoming = ref<NoticeItem[]>([])
 
-const days = computed<WeekDay[]>(() => buildWeekDays(monday.value, events.value))
+const { todos, add, update, remove, toggleDone } = useTodos()
+const { supported: notifySupported, permission, enableNotifications } = useTodoReminders()
+
+/** 当前展示周的起止日期（周一 ~ 周日） */
+const weekRange = computed(() => {
+  const end = new Date(monday.value)
+  end.setDate(end.getDate() + 6)
+  return { start: toISODate(monday.value), end: toISODate(end) }
+})
+
+/** 只取本周的待办：别把下周、上月的待办算进本周小结 */
+const weekTodos = computed(() => todosInRange(todos.value, weekRange.value.start, weekRange.value.end))
+
+/** 通知事件 + 本周本地待办，交给同一套分桶与排序 */
+const calendarEvents = computed<CalendarEvent[]>(() => [
+  ...events.value,
+  ...toCalendarEvents(weekTodos.value),
+])
+
+const days = computed<WeekDay[]>(() => buildWeekDays(monday.value, calendarEvents.value))
 const weekLabel = computed(() => weekRangeLabel(monday.value))
 const isCurrentWeek = computed(() => isSameWeek(monday.value, new Date()))
 
-const deadlineCount = computed(() => events.value.filter((e) => e.kind === 'deadline').length)
-const eventCount = computed(() => events.value.filter((e) => e.kind === 'event').length)
+const deadlineCount = computed(() => calendarEvents.value.filter((e) => e.kind === 'deadline').length)
+const eventCount = computed(() => calendarEvents.value.filter((e) => e.kind === 'event').length)
+const todoCount = computed(() => calendarEvents.value.filter((e) => e.kind === 'todo' && !e.done).length)
+const doneCount = computed(() => calendarEvents.value.filter((e) => e.kind === 'todo' && e.done).length)
 
 /** 有事件的活跃日数，用于小结 */
 const activeDays = computed(() => days.value.filter((d) => d.events.length > 0).length)
+
+// ---------------- 待办 ----------------
+
+const dialogVisible = ref(false)
+const editingTodo = ref<Todo | null>(null)
+const dialogDate = ref(toISODate(new Date()))
+
+function openCreate(date: string) {
+  editingTodo.value = null
+  dialogDate.value = date
+  dialogVisible.value = true
+}
+
+function openEdit(todoId: string) {
+  const target = todos.value.find((t) => t.id === todoId)
+  if (!target) return
+  editingTodo.value = target
+  dialogDate.value = target.date
+  dialogVisible.value = true
+}
+
+function onSaveTodo(payload: {
+  title: string
+  date: string
+  time: string | null
+  note: string
+  remind: RemindKind
+  remindAt: string | null
+  noticeId?: number
+}) {
+  if (editingTodo.value) {
+    update(editingTodo.value.id, payload)
+    ElMessage.success('待办已更新')
+  } else {
+    add(payload)
+    ElMessage.success('已添加到日历')
+  }
+  editingTodo.value = null
+}
+
+function onRemoveTodo(id: string) {
+  remove(id)
+  editingTodo.value = null
+  ElMessage.success('待办已删除')
+}
+
+function onEventClick(e: CalendarEvent) {
+  if (e.kind === 'todo' && e.todo_id) {
+    openEdit(e.todo_id)
+    return
+  }
+  if (e.notice_id) router.push(`/notice/${e.notice_id}`)
+}
+
+function onToggleDone(e: CalendarEvent) {
+  if (e.todo_id) toggleDone(e.todo_id)
+}
+
+async function onToggleNotify() {
+  if (!notifySupported) {
+    ElMessage.warning('当前浏览器不支持系统通知，可以先看页面顶部的提醒条')
+    return
+  }
+  const ok = await enableNotifications()
+  ElMessage[ok ? 'success' : 'warning'](
+    ok ? '已开启浏览器通知，页面打开时会到点提醒' : '通知权限未开启，仍可在页面内看到提醒',
+  )
+}
+
+/** 导出当前周：关掉网页也能被提醒的唯一可靠路径 */
+function exportIcs() {
+  if (calendarEvents.value.length === 0) {
+    ElMessage.warning('这一周还没有可导出的内容')
+    return
+  }
+  const content = buildIcs(calendarEvents.value)
+  const blob = new Blob([content], { type: 'text/calendar;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = icsFileName(toISODate(monday.value))
+  link.click()
+  URL.revokeObjectURL(url)
+  ElMessage.success('已导出，双击文件即可导入手机或电脑日历')
+}
+
+/** 本周待办条数（含已完成），用于空态判断 */
+const weekTodoCount = computed(() => weekTodos.value.length)
 
 async function load() {
   loading.value = true
@@ -98,6 +212,20 @@ onMounted(() => {
           <el-button :disabled="isCurrentWeek" @click="goToday">回到本周</el-button>
           <el-button text @click="goWeek(1)">下一周 ›</el-button>
         </div>
+        <div class="week-tools">
+          <el-button size="small" @click="openCreate(toISODate(new Date()))">+ 添加待办</el-button>
+          <el-button size="small" @click="exportIcs">导出到系统日历</el-button>
+          <el-button
+            v-if="notifySupported && permission !== 'granted'"
+            size="small"
+            type="primary"
+            plain
+            @click="onToggleNotify"
+          >
+            开启提醒
+          </el-button>
+          <span v-else-if="permission === 'granted'" class="notify-on">提醒已开启</span>
+        </div>
         <div class="week-range">
           {{ weekLabel }}
           <span v-if="isCurrentWeek" class="week-tag">本周</span>
@@ -108,6 +236,8 @@ onMounted(() => {
         <span><b>{{ deadlineCount }}</b> 个截止</span>
         <span class="dot">·</span>
         <span><b>{{ eventCount }}</b> 个考试 / 活动</span>
+        <span class="dot">·</span>
+        <span><b>{{ todoCount }}</b> 个待办<span v-if="doneCount">（已办 {{ doneCount }}）</span></span>
         <span class="dot">·</span>
         <span>涉及 <b>{{ noticeCount }}</b> 条通知</span>
         <span class="dot">·</span>
@@ -124,13 +254,13 @@ onMounted(() => {
 
       <template v-else>
         <el-alert
-          v-if="events.length === 0"
+          v-if="calendarEvents.length === 0"
           class="week-empty-tip"
           type="info"
           :closable="false"
           show-icon
           title="这一周没有写明具体日期的截止或活动"
-          description="原文没写日期的通知不会被推测着塞进日历，它们在「全部通知」里标为「待核实」。可以翻到下一周，或直接去全部通知翻看。"
+          description="原文没写日期的通知不会被推测着塞进日历，它们在「全部通知」里标为「待核实」。可以翻到下一周，或自己加一条待办。"
         />
         <div class="week-main">
           <div class="week-cal">
@@ -149,27 +279,56 @@ onMounted(() => {
 
             <div v-if="day.events.length === 0" class="col-empty">—</div>
 
-            <button
-              v-for="e in day.events"
-              :key="`${e.notice_id}-${e.date}-${e.kind}`"
-              type="button"
-              class="event-card"
-              :class="[e.kind, { past: day.isPast }]"
-              @click="openNotice(e.notice_id)"
-            >
-              <div class="event-top">
-                <span class="event-label">{{ e.label }}</span>
-                <span v-if="e.time" class="event-time">{{ e.time }}</span>
+            <template v-for="e in day.events" :key="e.todo_id ?? `${e.notice_id}-${e.date}-${e.kind}`">
+              <!-- 待办：勾选框单独响应，点其它位置进编辑 -->
+              <div
+                v-if="e.kind === 'todo'"
+                class="event-card todo"
+                :class="{ past: day.isPast, done: e.done }"
+                role="button"
+                tabindex="0"
+                @click="onEventClick(e)"
+                @keydown.enter="onEventClick(e)"
+              >
+                <div class="event-top">
+                  <el-checkbox
+                    :model-value="e.done"
+                    size="small"
+                    class="event-check"
+                    @click.stop
+                    @change="onToggleDone(e)"
+                  />
+                  <span class="event-label">{{ e.label }}</span>
+                  <span v-if="e.time" class="event-time">{{ e.time }}</span>
+                </div>
+                <div class="event-title">{{ e.title }}</div>
+                <div class="event-cat">我的待办</div>
               </div>
-              <div class="event-title">{{ e.title }}</div>
-              <div class="event-cat">{{ e.category }}</div>
-            </button>
+
+              <button
+                v-else
+                type="button"
+                class="event-card"
+                :class="[e.kind, { past: day.isPast }]"
+                @click="onEventClick(e)"
+              >
+                <div class="event-top">
+                  <span class="event-label">{{ e.label }}</span>
+                  <span v-if="e.time" class="event-time">{{ e.time }}</span>
+                </div>
+                <div class="event-title">{{ e.title }}</div>
+                <div class="event-cat">{{ e.category }}</div>
+              </button>
+            </template>
+
+            <button type="button" class="col-add" @click="openCreate(day.date)">+ 待办</button>
           </div>
         </div>
 
             <div class="week-legend">
               <span class="legend-item"><i class="swatch deadline" /> 报名/参与截止</span>
               <span class="legend-item"><i class="swatch event" /> 考试、活动等发生时间</span>
+              <span class="legend-item"><i class="swatch todo" /> 我的待办（自己加的）</span>
               <span class="legend-note">{{ disclaimer }}</span>
             </div>
           </div>
@@ -203,6 +362,14 @@ onMounted(() => {
           </router-link>
         </div>
       </template>
+
+      <TodoDialog
+        v-model="dialogVisible"
+        :todo="editingTodo"
+        :default-date="dialogDate"
+        @save="onSaveTodo"
+        @remove="onRemoveTodo"
+      />
     </div>
   </div>
 </template>
@@ -424,6 +591,57 @@ onMounted(() => {
 .event-card.event {
   background: rgba(230, 145, 56, 0.1);
 }
+.event-card.todo {
+  background: #fff;
+  border-color: rgba(46, 125, 96, 0.28);
+  border-left: 3px solid #2e7d60;
+}
+.event-card.todo.done {
+  background: rgba(46, 125, 96, 0.04);
+  border-left-color: rgba(46, 125, 96, 0.35);
+}
+.event-card.todo.done .event-title {
+  /* -webkit-box 下行内删除线不渲染，完成态改成普通块级再划线 */
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+  text-decoration: line-through;
+  color: var(--zg-text-secondary);
+}
+.event-card.todo.done .event-label {
+  color: var(--zg-text-secondary);
+}
+.event-check {
+  margin-right: 2px;
+  height: 16px;
+}
+.col-add {
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: 1px dashed rgba(46, 125, 96, 0.3);
+  border-radius: 7px;
+  background: none;
+  font: inherit;
+  font-size: 11.5px;
+  color: #2e7d60;
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+.week-col:hover .col-add,
+.week-col.today .col-add,
+.col-add:focus-visible {
+  opacity: 1;
+}
+.col-add:hover {
+  background: rgba(46, 125, 96, 0.07);
+}
+@media (hover: none) {
+  .col-add {
+    opacity: 1;
+  }
+}
 .event-card.past {
   opacity: 0.55;
 }
@@ -484,6 +702,20 @@ onMounted(() => {
 }
 .swatch.event {
   background: rgba(230, 145, 56, 0.65);
+}
+.swatch.todo {
+  background: #fff;
+  border: 1.5px solid #2e7d60;
+}
+.week-tools {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.notify-on {
+  font-size: 12px;
+  color: #2e7d60;
 }
 .legend-note {
   flex: 1 1 320px;

@@ -10,7 +10,7 @@
 cd frontend
 npm install
 npm run dev        # http://localhost:5173
-npm run test       # 单元测试（117 个用例）
+npm run test       # 单元测试（141 个用例）
 npm run build      # 类型检查 + 产物构建（dist/）
 npm run preview    # 本地预览构建产物
 ```

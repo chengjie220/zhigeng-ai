@@ -1,6 +1,13 @@
 <script setup lang="ts">
+import { onMounted } from 'vue'
 import AppHeader from '@/components/AppHeader.vue'
+import TodoBanner from '@/components/TodoBanner.vue'
+import { useTodoReminders } from '@/composables/useTodos'
 import { USE_MOCK } from '@/api/notices'
+
+const { start, stop } = useTodoReminders()
+
+onMounted(() => start())
 </script>
 
 <template>
@@ -9,6 +16,7 @@ import { USE_MOCK } from '@/api/notices'
       当前为示例数据（Mock 模式）—— 非真实校园通知，联调真实后端后自动切换
     </div>
     <AppHeader />
+    <TodoBanner />
     <main class="app-main">
       <router-view />
     </main>
