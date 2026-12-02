@@ -176,8 +176,20 @@ def sync_source(db: Session, source: Source, max_articles: int = 30) -> dict:
 
 def sync_all(db: Session, max_articles: int = 30) -> list[dict]:
     """先按当前规则纠正历史分类，再逐来源同步。"""
-    corrected = reclassify_notices(db)
-    results = [{"source": "reclassify", **corrected}]
+    results: list[dict] = []
+
+    # 分类纠正是锦上添花：它失败不能让整轮采集停摆。
+    # 之前这里没有保护，一旦 reclassify 抛异常，/admin/sync 直接 500，
+    # 定时同步也会每轮都失败，新来源永远采不到数据。
+    try:
+        corrected = reclassify_notices(db)
+        results.append({"source": "reclassify", **corrected})
+    except Exception as exc:  # noqa: BLE001 —— 单独兜住，回滚后继续采集
+        db.rollback()
+        results.append(
+            {"source": "reclassify", "changed": 0, "items": [], "error": str(exc)[:300]}
+        )
+
     for source in db.execute(select(Source).where(Source.enabled.is_(True))).scalars():
         stats = sync_source(db, source, max_articles=max_articles)
         results.append({"source": source.name, **stats})
