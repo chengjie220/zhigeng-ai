@@ -79,6 +79,51 @@ def _pdf_text(data: bytes) -> str | None:
     return "\n".join((page.extract_text() or "") for page in reader.pages[:20])
 
 
+# 旧版二进制 Office 格式：不是 zip 也不是文本，硬按纯文本解码只会得到乱码，
+# 所以明确说「不支持」而不是静默乱读
+_LEGACY_OFFICE = {
+    "doc": "旧版 Word（.doc）不支持在线预览，请打开原文件查看",
+    "xls": "旧版 Excel（.xls）不支持在线预览，请打开原文件查看",
+    "ppt": "旧版 PowerPoint（.ppt）不支持在线预览，请打开原文件查看",
+    "wps": "WPS 私有格式不支持在线预览，请打开原文件查看",
+    "et": "WPS 表格私有格式不支持在线预览，请打开原文件查看",
+}
+
+
+def decode_attachment(data: bytes, name: str) -> dict[str, str]:
+    """把附件字节解成文字（纯函数，不做网络）。返回 {content, unsupported}。"""
+    result = {"content": "", "unsupported": ""}
+    suffix = name.lower().rsplit(".", 1)[-1] if "." in name else ""
+
+    if suffix in _LEGACY_OFFICE:
+        result["unsupported"] = _LEGACY_OFFICE[suffix]
+        return result
+
+    try:
+        if suffix == "docx":
+            content = _docx_text(data)
+        elif suffix in ("xlsx", "xlsm"):
+            content = _xlsx_text(data)
+        elif suffix == "pdf":
+            pdf = _pdf_text(data)
+            if pdf is None:
+                result["unsupported"] = "PDF 需要额外的解析组件，请打开原文件查看"
+                return result
+            content = pdf
+        else:
+            content = _plain_text(data)
+    except (zipfile.BadZipFile, ET.ParseError, ValueError, IndexError):
+        result["unsupported"] = "文件内容无法解析，请打开原文件查看"
+        return result
+
+    content = content.strip()
+    if not content:
+        result["unsupported"] = "没有提取到可展示的文字，请打开原文件查看"
+        return result
+    result["content"] = content[:MAX_CHARS]
+    return result
+
+
 def read_attachment_text(url: str, name: str) -> dict[str, str]:
     """返回 name / content / unsupported；无法读取时 content 为空并说明原因。"""
     result = {"name": name, "content": "", "unsupported": ""}
@@ -108,27 +153,7 @@ def read_attachment_text(url: str, name: str) -> dict[str, str]:
         result["unsupported"] = "附件下载失败，请打开原文件查看"
         return result
 
-    suffix = name.lower().rsplit(".", 1)[-1] if "." in name else ""
-    try:
-        if suffix == "docx":
-            content = _docx_text(data)
-        elif suffix in ("xlsx", "xlsm"):
-            content = _xlsx_text(data)
-        elif suffix == "pdf":
-            pdf = _pdf_text(data)
-            if pdf is None:
-                result["unsupported"] = "PDF 需要额外的解析组件，请打开原文件查看"
-                return result
-            content = pdf
-        else:
-            content = _plain_text(data)
-    except (zipfile.BadZipFile, ET.ParseError, ValueError, IndexError):
-        result["unsupported"] = "文件内容无法解析，请打开原文件查看"
-        return result
-
-    content = content.strip()
-    if not content:
-        result["unsupported"] = "没有提取到可展示的文字，请打开原文件查看"
-        return result
-    result["content"] = content[:MAX_CHARS]
+    decoded = decode_attachment(data, name)
+    result["content"] = decoded["content"]
+    result["unsupported"] = decoded["unsupported"]
     return result

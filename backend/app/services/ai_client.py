@@ -97,6 +97,9 @@ _DEADLINE_CUE = re.compile(r"截止|截至|请于|之前|前提交|前完成|前
 _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 _CATEGORY_RULES = [
     ("公示", re.compile(r"公示|拟获奖|拟推荐|名单公示|异议")),
+    # 「XX项目采购公告」是招投标，哪怕标题里带着「创新创业学院」——
+    # 采购/比选/招标是最硬的信号，必须排在竞赛与创新创业之前
+    ("招投标", re.compile(r"比选|招标|采购|中标|磋商|询价|中选候选人")),
     ("竞赛", re.compile(r"竞赛|比赛|大赛|选拔赛|挑战赛|评比|评选")),
     # 党课带「培训」二字，须先于讲座命中
     ("党团事务", re.compile(r"党校|党课|入党积极分子|发展对象|党支部|团委|团员|主题团日")),
@@ -114,9 +117,13 @@ _CATEGORY_RULES = [
         r"学籍|转专业|休学|复学|毕业设计|毕业论文|在读证明|学历|学位|保留入学资格"
     )),
     ("创新创业", re.compile(r"创新创业|大学生创新训练|大创|科创|启智计划|萤火虫计划|项目申报|结题验收")),
-    ("招投标", re.compile(r"比选|招标|采购|中标|磋商|询价|中选候选人")),
     ("奖惩处分", re.compile(r"处分|违纪|警告|表彰|奖励|评优|荣誉称号")),
     ("实践", re.compile(r"志愿|社会实践|三下乡|支教|服务队|实习|实践活动|劳动教育")),
+    # 「活动」必须排在最后兜底：标题带「举办」的竞赛/讲座/培训已被前面接走，
+    # 否则非遗文化周、运动会这类校园活动会落到「其他通知」进「新发现」组
+    ("活动", re.compile(
+        r"活动|文化周|艺术节|运动会|社团|招新|演出|晚会|展览|读书节|游园|开放日|举办"
+    )),
 ]
 _AUDIENCE_RULES = [
     ("在校本科生", re.compile(r"本科生")),
@@ -148,6 +155,70 @@ def _sentence_with(sentences: list[str], cue: re.Pattern[str], limit: int = 80) 
     return None
 
 
+_DATE_TOKEN = re.compile(
+    r"(\d{4})\s*年\s*(\d{1,2})\s*月\s*(\d{1,2})\s*日|(\d{1,2})\s*月\s*(\d{1,2})\s*日"
+)
+
+
+def _latest_date(text: str) -> str | None:
+    """取区间里最晚的那天。
+
+    「公示期为2026年11月20日至2026年11月26日」的截止日是 26 号，
+    直接取第一个日期会把起始日当成截止日。区间后半段省略年份时沿用前一个年份。
+    """
+    year: int | None = None
+    days: list[tuple[tuple[int, int], str]] = []
+    for match in _DATE_TOKEN.finditer(text or ""):
+        if match.group(1):
+            year, month, day = int(match.group(1)), int(match.group(2)), int(match.group(3))
+        elif year is not None:
+            month, day = int(match.group(4)), int(match.group(5))
+        else:
+            continue
+        if not (1 <= month <= 12 and 1 <= day <= 31):
+            continue
+        days.append(((month, day), f"{year:04d}-{month:02d}-{day:02d}"))
+    if days:
+        return max(days)[1]
+    return parse_cn_date(text)
+
+
+# ---------------- 分类 ----------------
+# 正文只取开头这一段参与分类。学院站的侧栏/页脚常带「创新创业学院」「竞赛」等字样，
+# 拿全文匹配会把一条采购公告判成「创新创业」。
+CLASSIFY_HEAD_CHARS = 80
+_CLASSIFY_NOISE = (
+    "来源", "文：", "来稿", "发布时间", "审核", "编辑", "浏览次数",
+    "通知公告", "首页", "学院概况", "版权所有",
+)
+
+
+def _classify_head(body: str) -> str:
+    """取正文开头一小段：跳过来源/审核等元信息行，截断到 80 字。"""
+    for sentence in _sentences(body):
+        if len(sentence) < 6 or sentence.startswith(_CLASSIFY_NOISE):
+            continue
+        return sentence[:CLASSIFY_HEAD_CHARS]
+    return (body or "").strip()[:CLASSIFY_HEAD_CHARS]
+
+
+def classify_category(title: str, body: str = "") -> str:
+    """判定类别：标题优先，标题没有信号时再看正文开头 80 字。
+
+    标题是编辑写的，不带侧栏噪声；正文只在开头范围内参与，避免页脚污染。
+    """
+    title = title or ""
+    for name, pattern in _CATEGORY_RULES:
+        if pattern.search(title):
+            return name
+    head = _classify_head(body)
+    for name, pattern in _CATEGORY_RULES:
+        if pattern.search(head):
+            return name
+    # 新网站的未知内容不能硬塞进「活动」，前端会按内容重新归类到「新发现」组
+    return "其他通知"
+
+
 def extract_category_extra(category: str, title: str, body: str) -> dict[str, str]:
     """按分类提取专属字段。所有值都来自原文正则命中，不做推断。"""
     text = f"{title}\n{body}"
@@ -157,7 +228,7 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
     if category == "公示":
         period = _sentence_with(sentences, re.compile(r"公示期|公示时间"), 100)
         if period:
-            day = parse_cn_date(period)
+            day = _latest_date(period)
             extra["公示期"] = period[:60]
             if day:
                 extra["公示期截止"] = day
@@ -313,15 +384,8 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
     parsed = ParsedNotice()
     sentences = _sentences(body)
 
-    # category：标题+正文关键词投票
-    text_all = f"{title}\n{body}"
-    for name, pattern in _CATEGORY_RULES:
-        if pattern.search(text_all):
-            parsed.category = name
-            break
-    if not parsed.category:
-        # 新网站的未知内容不能硬塞进「活动」，否则前端无法按内容重新分类
-        parsed.category = "其他通知"
+    # category：标题优先，正文只看开头一小段
+    parsed.category = classify_category(title, body)
 
     # 分类专属字段：每一类看的东西不一样
     parsed.extra = extract_category_extra(parsed.category, title, body)
@@ -363,8 +427,9 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         break
 
     # audience
+    audience_text = f"{title}\n{body}"
     for label, pattern in _AUDIENCE_RULES:
-        if pattern.search(text_all):
+        if pattern.search(audience_text):
             parsed.audience.append(label)
     if parsed.audience:
         # 证据取包含对象关键词的最长句子，跳过来源/审核等元信息行
