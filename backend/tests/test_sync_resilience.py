@@ -28,9 +28,31 @@ def test_reclassify_failure_does_not_break_collection(db, monkeypatch):
     assert "reclassify 崩了" in first["error"]
 
     # 后续来源照常采集（种子里有 4 个源）
-    source_rows = [r for r in results if r["source"] != "reclassify"]
+    # reclassify 与 deadline-guard 是流程内的维护步骤，不计入来源行
+    internal = {"reclassify", "deadline-guard"}
+    source_rows = [r for r in results if r["source"] not in internal]
     assert len(source_rows) == 4
     assert all(r["error"] is None for r in source_rows)
+
+
+def test_deadline_guard_failure_does_not_break_collection(db, monkeypatch):
+    """截止清洗出错同样不能停摆采集。"""
+    def boom(_db):
+        raise RuntimeError("清洗崩了")
+
+    monkeypatch.setattr(sync_module, "fix_invalid_deadlines", boom)
+    monkeypatch.setattr(
+        sync_module,
+        "sync_source",
+        lambda _db, source, max_articles=30: {"found": 0, "added": 0, "updated": 0, "error": None},
+    )
+
+    results = sync_module.sync_all(db)
+
+    guard = [r for r in results if r["source"] == "deadline-guard"][0]
+    assert guard["fixed"] == 0
+    assert "清洗崩了" in guard["error"]
+    assert len([r for r in results if r["source"] == "成都大学官网 · 通知公告"]) == 1
 
 
 def test_reclassify_success_keeps_original_shape(db, monkeypatch):

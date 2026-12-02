@@ -12,7 +12,7 @@ from app.models import AiRun, CrawlRun, Notice, NoticeVersion, Source
 from app.services.ai_client import parse_notice
 from app.services.attachment_text import read_attachment_text
 from app.services.deduplicate import content_hash, normalize_url
-from app.services.reclassify import reclassify_notices
+from app.services.reclassify import fix_invalid_deadlines, reclassify_notices
 
 # 附件兜底：正文太短或截止日期没抽到时，去读一次附件正文再抽
 ATTACHMENT_BODY_MIN = 80  # 正文短于这个长度就算「正文为空/不全」
@@ -188,6 +188,16 @@ def sync_all(db: Session, max_articles: int = 30) -> list[dict]:
         db.rollback()
         results.append(
             {"source": "reclassify", "changed": 0, "items": [], "error": str(exc)[:300]}
+        )
+
+    # 截止早于发布的记录必是抽取误判，顺手清掉，同样不能拖垮采集
+    try:
+        cleaned = fix_invalid_deadlines(db)
+        results.append({"source": "deadline-guard", **cleaned})
+    except Exception as exc:  # noqa: BLE001
+        db.rollback()
+        results.append(
+            {"source": "deadline-guard", "fixed": 0, "items": [], "error": str(exc)[:300]}
         )
 
     for source in db.execute(select(Source).where(Source.enabled.is_(True))).scalars():

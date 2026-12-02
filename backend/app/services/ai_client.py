@@ -94,6 +94,12 @@ def validate_evidence(parsed: ParsedNotice, body: str) -> ParsedNotice:
 
 _SENT_SPLIT = re.compile(r"[。！？；\n]")
 _DEADLINE_CUE = re.compile(r"截止|截至|请于|之前|前提交|前完成|前报送|前报名|报名时间")
+# 「截至10月30日，主馆共有20名讲解志愿者参与，累计开展讲解活动70余场次」——
+# 这里的「截至」是统计口径，不是报名截止。只认「截至」后面紧跟统计词的那种，
+# 避免误伤「报名截止时间截至10月30日」这类真正的截止表述。
+_STAT_CUE = re.compile(
+    r"截至[^。！？]{0,14}?(累计|共计|共有|已达|达到|完成|服务|开展|覆盖|参与|余人|余场)"
+)
 _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 _CATEGORY_RULES = [
     ("公示", re.compile(r"公示|拟获奖|拟推荐|名单公示|异议")),
@@ -414,6 +420,9 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
             continue
         if not _DEADLINE_CUE.search(s):
             continue
+        # 「截至…累计/共有/服务…」是活动回顾的统计口径，不是截止日期
+        if _STAT_CUE.search(s):
+            continue
         d = parse_cn_date(s)
         if not d:
             continue
@@ -530,6 +539,22 @@ class ParseResult(BaseModel):
     duration_ms: int = 0
 
 
+def _sanitize_deadline(parsed: ParsedNotice, published_at: str | None) -> ParsedNotice:
+    """截止日期早于发布日期，必为抽取误判，直接丢弃。
+
+    典型来源：把活动结束日当报名截止（「图书馆于9月13日至10月30日开展…」），
+    或把统计口径里的日期当截止（「截至10月30日，累计开展70余场」）。
+    这条校验对 LLM 与规则两条路径都生效——宁可没有截止，也不给一个错的。
+    """
+    d = parsed.deadline_date
+    pub = (published_at or "")[:10]
+    if d and len(d) == 10 and len(pub) == 10 and d < pub:
+        parsed.deadline_date = None
+        parsed.deadline_time = None
+        parsed.evidence.pop("deadline_date", None)
+    return parsed
+
+
 def parse_notice(title: str, body: str, published_at: str | None, source_name: str) -> ParseResult:
     settings = get_settings()
     start = time.time()
@@ -539,6 +564,7 @@ def parse_notice(title: str, body: str, published_at: str | None, source_name: s
         try:
             parsed = llm_extract(title, body, published_at, source_name)
             parsed = validate_evidence(parsed, body)
+            parsed = _sanitize_deadline(parsed, published_at)
             return ParseResult(
                 parsed=parsed,
                 model=settings.ai_model,
@@ -556,6 +582,7 @@ def parse_notice(title: str, body: str, published_at: str | None, source_name: s
     try:
         parsed = rule_extract(title, body, published_at)
         parsed = validate_evidence(parsed, body)
+        parsed = _sanitize_deadline(parsed, published_at)
         return ParseResult(
             parsed=parsed,
             model="rule-fallback",

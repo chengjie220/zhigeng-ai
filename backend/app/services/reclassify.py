@@ -46,3 +46,41 @@ def reclassify_notices(db: Session) -> dict:
     if changed:
         db.commit()
     return {"changed": len(changed), "items": changed}
+
+
+def fix_invalid_deadlines(db: Session) -> dict:
+    """清空「截止日期早于发布日期」的记录——这类必是抽取误判。
+
+    历史成因有两种：把活动结束日当报名截止（「图书馆于9月13日至10月30日开展…」），
+    或把统计口径里的日期当截止（「截至10月30日，累计开展70余场」）。
+    清掉比留着好：一个错的截止会把通知顶到「快截止」榜前列，比没有截止更误导。
+    """
+    fixed: list[dict] = []
+    for notice in db.execute(
+        select(Notice).where(Notice.deadline_date.is_not(None))
+    ).scalars():
+        published = (notice.published_at or "")[:10]
+        if len(published) != 10 or len(notice.deadline_date or "") != 10:
+            continue
+        if notice.deadline_date >= published:
+            continue
+        fixed.append(
+            {
+                "id": notice.id,
+                "title": notice.title,
+                "deadline": notice.deadline_date,
+                "published": published,
+            }
+        )
+        notice.deadline_date = None
+        notice.deadline_time = None
+        if notice.evidence_json:
+            try:
+                ev = json.loads(notice.evidence_json)
+            except json.JSONDecodeError:
+                ev = None
+            if isinstance(ev, dict) and ev.pop("deadline_date", None) is not None:
+                notice.evidence_json = json.dumps(ev, ensure_ascii=False) if ev else None
+    if fixed:
+        db.commit()
+    return {"fixed": len(fixed), "items": fixed}
