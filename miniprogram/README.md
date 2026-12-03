@@ -41,6 +41,7 @@ utils/ask.js                     问答的检索与提示词组装
 utils/festivals.js               农历与二十四节气（lunar-javascript）
 utils/format.js                  日期切分与截止状态
 utils/category-prefs.js          类别分组与「我关注的」本地偏好
+utils/custom-tags.js             自定义标签（按关键词筛）的本地存取
 utils/favorites.js               收藏（仅本机存储）
 scripts/import-fulltext.js       把全文写回云库（一次性的数据修复工具）
 scripts/sync-notices.js          从线上接口同步新通知（只新增，不覆盖）
@@ -73,6 +74,18 @@ assets/logo/app-icon-*.png       头像产物：1024 / 512 / 192 / 144，浅底�
 - 「全部」chip 永远在，是临时看所有类别的出口
 
 边界：`fetchCategories` 用 `range(0, 999)` 扫全表，条数上千后要换成专门的聚合接口。
+
+## 自定义标签：自己加的分类，按关键词命中
+
+类别只能来自云端真实存在的分类，用户造不出一个空类别。所以补了一层「标签」：
+
+- 面板顶部「我的标签 / + 新建」，用 `wx.showModal({ editable: true })` 收词，最多 8 个、单个 12 字
+- 存本机 `zhigeng_custom_tags`（纯字符串数组）；写入前会剔掉 `% , ( )` 和多余空白，避免破坏 PostgREST 过滤语法
+- 选中标签时走 `or(title.ilike.%词%,summary.ilike.%词%)`，与「未截止/已截止沉底」的条件用多个 `or` 参数叠加（PostgREST 里多个 `or` 是 AND 关系，已验证）
+- 标签 chip 用琥珀色 + `#` 前缀，和系统类别区分开；点标签旁的 `×` 删除，删的正是当前项时退回「全部」
+- 标签没有内容时列表是空的，空态文案会写成「「考公」下还没有通知」，不会被误当成故障
+
+实测（12-03）：挑战杯 3 条、讲座 12 条、志愿 6 条、考公 0 条。
 
 ## 列表顺序：已截止沉底，一周后收起
 

@@ -85,7 +85,9 @@ function activeCutoff(today) {
 function baseQuery(opt) {
     let query = cloud.database.from(TABLE).select(LIST_COLUMNS, { count: 'exact' })
     const cat = opt.category
-    const isAll = !cat || cat === '全部' || cat === '__all__' || cat === '__focus__'
+    // 自定义标签不是真类别，只按关键词匹配，所以不参与 category 过滤
+    const isTag = typeof cat === 'string' && cat.indexOf('tag:') === 0
+    const isAll = !cat || isTag || cat === '全部' || cat === '__all__' || cat === '__focus__'
     if (!isAll) {
         query = query.eq('category', cat)
     } else if (opt.categories && opt.categories.length) {
@@ -95,6 +97,11 @@ function baseQuery(opt) {
     if (opt.keyword) {
         const kw = String(opt.keyword).replace(/[%,()]/g, '')
         if (kw) query = query.or('title.ilike.%' + kw + '%,summary.ilike.%' + kw + '%')
+    }
+    if (opt.tag) {
+        // 多个 or 条件在 PostgREST 里是 AND 关系，与关键词互不干扰
+        const tag = String(opt.tag).replace(/[%,()]/g, '')
+        if (tag) query = query.or('title.ilike.%' + tag + '%,summary.ilike.%' + tag + '%')
     }
     return query
 }

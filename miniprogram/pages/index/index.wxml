@@ -40,10 +40,10 @@
             <view
                 wx:for="{{chips}}"
                 wx:key="key"
-                class="chip {{category === item.key ? 'chip-on' : ''}}"
+                class="chip {{category === item.key ? 'chip-on' : ''}} {{item.tag ? 'chip-tag' : ''}}"
                 data-category="{{item.key}}"
                 bindtap="onCategoryTap"
-            >{{item.label}}</view>
+            ><text wx:if="{{item.tag}}" class="chip-hash">#</text>{{item.label}}</view>
         </scroll-view>
         <view class="cat-more" bindtap="openCatSheet">
             <text class="cat-more-label">{{focusActive ? '关注 ' + focusCount + '/' + categoryCount : categoryCount + ' 类'}}</text>
@@ -133,10 +133,26 @@
         style="top: {{popTop}}px; right: {{popRight}}px;"
     >
         <view class="pop-head">
-            <text class="pop-title">选择要关注的类别</text>
+            <text class="pop-title">类别与标签</text>
             <text class="pop-close" bindtap="closeCatSheet">×</text>
         </view>
         <scroll-view class="pop-body" scroll-y>
+            <!-- 我的标签：自己加的词，按标题/摘要命中来筛 -->
+            <view class="tag-head">
+                <text class="tag-title">我的标签</text>
+                <text class="tag-add" bindtap="addTag">+ 新建</text>
+            </view>
+            <view wx:if="{{!tags.length}}" class="tag-empty">加个词就能像类别一样筛，比如「考公」</view>
+            <view
+                wx:for="{{tags}}"
+                wx:key="*this"
+                class="tag-row"
+            >
+                <text class="tag-name" data-name="{{item}}" bindtap="pickTag">#{{item}}</text>
+                <text class="tag-del" data-name="{{item}}" bindtap="removeTag">×</text>
+            </view>
+            <view class="pop-divider"></view>
+            <view class="pop-label">按类别</view>
             <view
                 wx:for="{{catRows}}"
                 wx:key="name"

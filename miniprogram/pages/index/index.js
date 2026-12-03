@@ -1,6 +1,7 @@
 const repo = require('../../utils/notice-repo')
 const subs = require('../../utils/subscriptions')
 const prefs = require('../../utils/category-prefs')
+const tags = require('../../utils/custom-tags')
 const { todayHeadline } = require('../../utils/festivals')
 const { startOfWeek, addDays, isoOf } = require('../../utils/format')
 
@@ -9,6 +10,7 @@ const PAGE_SIZE = 15
 /** 分类条里的两个特殊项：关注集合 / 不筛选 */
 const CHIP_FOCUS = '__focus__'
 const CHIP_ALL = '__all__'
+const TAG_PREFIX = 'tag:'
 
 const CATEGORY_COLOR = {
     竞赛: '#2e7d60',
@@ -78,6 +80,7 @@ Page({
         focusActive: false,
         catSheet: false,
         catRows: [],
+        tags: [],
         popTop: 0,
         popRight: 24,
         sort: 'latest',
@@ -106,6 +109,8 @@ Page({
         this.catAll = []
         this.catNames = []
         this.focused = []
+        this.tagList = tags.read()
+        this.setData({ tags: this.tagList })
         subs.ensureInited()
         this.setData({ headline: todayHeadline(new Date()) })
         this.bootstrap()
@@ -130,6 +135,9 @@ Page({
 
     /** 类别完全由数据推导：新来源带来的「讲座」「其他通知」会自动出现在分类条里 */
     async loadCategories() {
+        // 别的页面/上次会话可能改过标签，重新进首页要先同步回来
+        this.tagList = tags.read()
+        this.setData({ tags: this.tagList })
         const res = await repo.fetchCategories()
         this.catAll = res.error ? [] : res.list
         const counts = {}
@@ -159,6 +167,7 @@ Page({
         const chips = []
         if (hasFocus) chips.push({ key: CHIP_FOCUS, label: '我关注的 ' + valid.length })
         chips.push({ key: CHIP_ALL, label: '全部' })
+        ;(this.tagList || []).forEach((t) => chips.push({ key: TAG_PREFIX + t, label: t, tag: true }))
         names.forEach((n) => chips.push({ key: n, label: n }))
 
         let category = this.data.category
@@ -315,6 +324,7 @@ Page({
         const base = {
             category: this.data.category,
             categories: this.queryCategories(),
+            tag: this.queryTag(),
             keyword: this.data.keyword,
             page: 0,
             pageSize: PAGE_SIZE,
@@ -347,6 +357,7 @@ Page({
         const res = await repo.fetchExpired({
             category: this.data.category,
             categories: this.queryCategories(),
+            tag: this.queryTag(),
             keyword: this.data.keyword,
         })
         this.expiredLoaded = true
@@ -374,7 +385,12 @@ Page({
         if (this.data.category === CHIP_FOCUS) {
             empty = {
                 title: '关注的类别里没有新内容',
-                desc: '点分类条最右边的「类别」，多勾几类试试',
+                desc: '点分类条右侧的「关注」，多勾几类试试',
+            }
+        } else if (this.queryTag()) {
+            empty = {
+                title: '「' + this.queryTag() + '」下还没有通知',
+                desc: '换个词试试，或点「全部」看所有类别',
             }
         }
         this.setData({
@@ -397,6 +413,7 @@ Page({
             const res = await fetch({
                 category: this.data.category,
                 categories: this.queryCategories(),
+                tag: this.queryTag(),
                 keyword: this.data.keyword,
                 page,
                 pageSize: PAGE_SIZE,
@@ -440,6 +457,54 @@ Page({
     /** 「我关注的」视图才带 in 条件；「全部」和单类不走这里 */
     queryCategories() {
         return this.data.category === CHIP_FOCUS ? this.focused : null
+    },
+
+    /** 当前选中的自定义标签（没有就返回空串） */
+    queryTag() {
+        const c = this.data.category
+        return typeof c === 'string' && c.indexOf(TAG_PREFIX) === 0 ? c.slice(TAG_PREFIX.length) : ''
+    },
+
+    /** 新建标签：用系统弹窗收词，加完直接切到这个标签看结果 */
+    addTag() {
+        wx.showModal({
+            title: '新建标签',
+            editable: true,
+            placeholderText: '如：考公、挑战杯、支教',
+            confirmText: '添加',
+            success: (res) => {
+                if (!res.confirm) return
+                const out = tags.add(res.content)
+                this.tagList = out.tags
+                this.setData({ tags: out.tags })
+                this.applyFocus(this.focused, true)
+                if (!out.ok) {
+                    wx.showToast({ title: out.error, icon: 'none' })
+                    return
+                }
+                const name = tags.sanitize(res.content)
+                this.setData({ category: TAG_PREFIX + name, catSheet: false })
+                this.load(true)
+            },
+        })
+    },
+
+    /** 浮层里点标签：选中并收起浮层 */
+    pickTag(e) {
+        const name = e.currentTarget.dataset.name
+        this.setData({ category: TAG_PREFIX + name, catSheet: false })
+        this.load(true)
+    },
+
+    removeTag(e) {
+        const name = e.currentTarget.dataset.name
+        this.tagList = tags.remove(name)
+        this.setData({ tags: this.tagList })
+        this.applyFocus(this.focused, true)
+        if (this.data.category === TAG_PREFIX + name) {
+            this.setData({ category: this.focused.length ? CHIP_FOCUS : CHIP_ALL })
+            this.load(true)
+        }
     },
 
     onSortTap(e) {
