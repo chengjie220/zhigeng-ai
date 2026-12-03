@@ -77,7 +77,9 @@ Page({
         focusCount: 0,
         focusActive: false,
         catSheet: false,
-        catGroups: [],
+        catRows: [],
+        popTop: 0,
+        popRight: 24,
         sort: 'latest',
         list: [],
         total: 0,
@@ -172,11 +174,22 @@ Page({
         })
     },
 
+    /** 小浮层贴在「关注 N/M」按钮下方，先量按钮位置再定位 */
     openCatSheet() {
-        this.setData({
-            catSheet: true,
-            catGroups: prefs.buildGroups(this.catAll, this.focused),
-        })
+        const rows = prefs.buildFlat(this.catAll, this.focused)
+        this.setData({ catSheet: true, catRows: rows })
+        wx.createSelectorQuery()
+            .in(this)
+            .select('.cat-more')
+            .boundingClientRect((rect) => {
+                if (!rect) return
+                const info = wx.getWindowInfo ? wx.getWindowInfo() : wx.getSystemInfoSync()
+                this.setData({
+                    popTop: Math.round(rect.bottom + 8),
+                    popRight: Math.max(12, Math.round(info.windowWidth - rect.right)),
+                })
+            })
+            .exec()
     },
 
     closeCatSheet() {
@@ -207,7 +220,7 @@ Page({
         prefs.writeFocus(valid)
         // 改完关注就回到「我关注的」视图，否则用户勾了半天看不到列表变化
         this.applyFocus(valid, false)
-        this.setData({ catGroups: prefs.buildGroups(this.catAll, this.focused) })
+        this.setData({ catRows: prefs.buildFlat(this.catAll, this.focused) })
         this.load(true)
     },
 

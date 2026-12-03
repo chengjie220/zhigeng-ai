@@ -376,108 +376,88 @@
     color: #b0b8be;
 }
 
-/* 类别面板：底部半屏，勾选即时生效 */
-.sheet-mask {
+/* 类别浮层：贴着「关注 N/M」下方弹出的小卡片，不是半屏抽屉 */
+.pop-mask {
     position: fixed;
     left: 0;
     right: 0;
     top: 0;
     bottom: 0;
-    background: rgba(18, 30, 25, 0.38);
+    background: rgba(18, 30, 25, 0.18);
     z-index: 90;
 }
 
-.sheet {
+.pop {
     position: fixed;
-    left: 0;
-    right: 0;
-    bottom: 0;
     z-index: 91;
+    width: 552rpx;
+    max-height: 62vh;
     display: flex;
     flex-direction: column;
-    max-height: 80vh;
     background: #ffffff;
-    border-radius: 28rpx 28rpx 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
-    transform: translateY(105%);
-    transition: transform 0.22s ease-out;
+    border-radius: 20rpx;
+    box-shadow: 0 16rpx 48rpx rgba(22, 53, 42, 0.16);
+    transform-origin: right top;
+    animation: popIn 0.16s ease-out;
 }
 
-.sheet-on {
-    transform: translateY(0);
+@keyframes popIn {
+    from {
+        opacity: 0;
+        transform: scale(0.94) translateY(-6rpx);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1) translateY(0);
+    }
 }
 
-.sheet-head {
+.pop-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 28rpx 32rpx 6rpx;
+    padding: 20rpx 22rpx 10rpx;
 }
 
-.sheet-title {
-    font-size: 30rpx;
-    font-weight: 700;
+.pop-title {
+    font-size: 25rpx;
+    font-weight: 600;
     color: #16352a;
 }
 
-.sheet-close {
-    font-size: 40rpx;
+.pop-close {
+    font-size: 32rpx;
     line-height: 1;
-    color: #9aa4ac;
-    padding: 0 8rpx;
+    color: #b3bbc1;
+    padding: 0 6rpx;
 }
 
-.sheet-tip {
-    padding: 0 32rpx 12rpx;
-    font-size: 21rpx;
-    color: #9aa4ac;
-    line-height: 1.5;
-}
-
-.sheet-body {
+.pop-body {
     flex: 1;
-    max-height: 56vh;
-    padding: 0 32rpx;
+    max-height: 46vh;
+    padding: 0 22rpx;
 }
 
-.pref-group {
-    padding-top: 8rpx;
-}
-
-.pref-head {
-    display: flex;
-    align-items: baseline;
-    gap: 12rpx;
-    padding: 14rpx 0 4rpx;
-}
-
-.pref-group-name {
-    font-size: 24rpx;
-    font-weight: 700;
-    color: #4b5563;
-}
-
-.pref-group-desc {
-    font-size: 21rpx;
-    color: #9aa3ad;
-}
-
-.pref-row {
+.pop-row {
     display: flex;
     align-items: center;
-    padding: 20rpx 0;
-    border-bottom: 1rpx solid #f2f4f3;
+    padding: 14rpx 0;
+    border-bottom: 1rpx solid #f4f6f5;
+}
+
+.pop-row:last-child {
+    border-bottom: none;
 }
 
 .cb {
     display: flex;
     align-items: center;
     justify-content: center;
-    width: 38rpx;
-    height: 38rpx;
+    width: 34rpx;
+    height: 34rpx;
     flex: none;
     border: 2rpx solid #d5dbdf;
-    border-radius: 10rpx;
+    border-radius: 9rpx;
     background: #ffffff;
 }
 
@@ -487,48 +467,47 @@
 }
 
 .cb-tick {
-    font-size: 24rpx;
+    font-size: 22rpx;
     line-height: 1;
     color: #ffffff;
 }
 
 .pref-name {
     flex: 1;
-    margin-left: 18rpx;
-    font-size: 27rpx;
+    margin-left: 16rpx;
+    font-size: 26rpx;
     color: #1a1f26;
 }
 
 .pref-count {
-    font-size: 22rpx;
+    font-size: 21rpx;
     color: #9aa4ac;
 }
 
 .pref-empty {
-    padding: 40rpx 0;
+    padding: 30rpx 0;
     text-align: center;
-    font-size: 23rpx;
+    font-size: 22rpx;
     color: #9aa4ac;
 }
 
-.sheet-foot {
+.pop-foot {
     display: flex;
     align-items: center;
-    gap: 8rpx;
-    padding: 18rpx 32rpx 22rpx;
+    padding: 10rpx 22rpx 16rpx;
     border-top: 1rpx solid #f1f4f2;
 }
 
-.sheet-act {
-    padding: 12rpx 16rpx;
-    font-size: 25rpx;
+.pop-act {
+    padding: 8rpx 14rpx 8rpx 0;
+    font-size: 22rpx;
     color: #5f8b77;
 }
 
-.sheet-done {
+.pop-done {
     margin-left: auto;
-    padding: 14rpx 44rpx;
-    font-size: 26rpx;
+    padding: 10rpx 30rpx;
+    font-size: 24rpx;
     font-weight: 600;
     color: #ffffff;
     background: #2e7d60;

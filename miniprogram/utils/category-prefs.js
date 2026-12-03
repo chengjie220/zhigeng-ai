@@ -67,25 +67,21 @@ function writeFocus(names) {
 }
 
 /**
- * 把「全部类别 + 数量」整理成分组面板数据。
- * 只列数据里真实存在的类别，空组不出现。
+ * 把「全部类别 + 数量」整理成小浮层里的行。
+ * 弹层很窄，不再画分组标题——顺序本身就按组排（成长机会 → 学业事务 → 公告信息 → 新发现）。
  * @param {{name: string, count: number}[]} all
  * @param {string[]} focused
  */
-function buildGroups(all, focused) {
+function buildFlat(all, focused) {
     const picked = focused || []
-    const buckets = {}
-    GROUPS.concat([DISCOVERY]).forEach((g) => {
-        buckets[g.key] = { key: g.key, desc: g.desc, categories: [] }
-    })
-    ;(all || []).forEach((c) => {
-        const g = buckets[groupOf(c.name)]
-        if (!g) return
-        g.categories.push({ name: c.name, count: c.count, checked: picked.indexOf(c.name) >= 0 })
-    })
-    return GROUPS.concat([DISCOVERY])
-        .map((g) => buckets[g.key])
-        .filter((g) => g.categories.length > 0)
+    return (all || [])
+        .slice()
+        .sort((a, b) => orderOf(a.name) - orderOf(b.name))
+        .map((c) => ({
+            name: c.name,
+            count: c.count,
+            checked: picked.indexOf(c.name) >= 0,
+        }))
 }
 
 module.exports = {
@@ -95,5 +91,5 @@ module.exports = {
     groupOf,
     readFocus,
     writeFocus,
-    buildGroups,
+    buildFlat,
 }
