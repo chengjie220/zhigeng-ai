@@ -9,6 +9,14 @@ describe('公众号推荐与存在性校验', () => {
 
     const matched = await suggestWechatAccounts('财务')
     expect(matched.map((item) => item.name)).toContain('成都大学财务处')
+
+    const names = all.map((item) => item.name)
+    expect(names).toContain('学信网')
+    expect(names).toContain('四川省教育考试院')
+    expect(names).toContain('电子商务三创赛')
+
+    const byCategory = await suggestWechatAccounts('竞赛')
+    expect(byCategory.map((item) => item.name)).toContain('电子商务三创赛')
   })
 
   it('推荐中的公众号校验通过，未收录的名称不通过', async () => {

@@ -110,6 +110,7 @@ export interface WechatAccountSuggestion {
   name: string
   verified: boolean
   subscribed: boolean
+  category: string
 }
 
 /** 公众号存在性校验 */

@@ -95,13 +95,22 @@ def test_wechat_suggest_and_check(client, monkeypatch):
     names = [item["name"] for item in suggestions]
     assert "成都大学" in names
     assert "cdu学长科创工作室" in names
+    assert "学信网" in names
+    assert "电子商务三创赛" in names
+    assert any(item["category"] == "升学考研" for item in suggestions)
 
     filtered = client.get("/api/v1/sources/wechat/suggest", params={"q": "财务"}).json()
     assert filtered[0]["name"] == "成都大学财务处"
 
+    by_category = client.get("/api/v1/sources/wechat/suggest", params={"q": "竞赛"}).json()
+    assert any(item["name"] == "电子商务三创赛" for item in by_category)
+
     checked = client.get("/api/v1/sources/wechat/check", params={"name": "成都大学"}).json()
     assert checked["exists"] is True
     assert checked["source"] == "推荐"
+
+    checked = client.get("/api/v1/sources/wechat/check", params={"name": "学信网"}).json()
+    assert checked["exists"] is True
 
     def fake_discover(name: str, keywords: list[str], limit: int = 6):
         if name == "测试公众号":

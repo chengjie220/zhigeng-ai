@@ -51,7 +51,9 @@ export async function probeSourceUrl(url: string): Promise<SourceProbeResult> {
 export async function suggestWechatAccounts(q = ''): Promise<WechatAccountSuggestion[]> {
   if (USE_MOCK) {
     const kw = q.trim().toLowerCase()
-    const matched = mockWechatSuggestions.filter((s) => s.name.toLowerCase().includes(kw))
+    const matched = mockWechatSuggestions.filter(
+      (s) => s.name.toLowerCase().includes(kw) || s.category.toLowerCase().includes(kw),
+    )
     return delay(matched)
   }
   return (await request.get('/sources/wechat/suggest', { params: { q } })) as WechatAccountSuggestion[]

@@ -35,12 +35,24 @@ _QUERY_TEMPLATES = (
 )
 
 # 输入框推荐名单：只放已公开可核实的账号，不凭空生成候选。
-RECOMMENDED_ACCOUNTS: tuple[str, ...] = (
-    "成都大学",
-    "成都大学财务处",
-    "成大球知道",
-    "cdu学长科创工作室",
+# (公众号名, 类别) —— 类别仅用于输入框候选展示，不参与订阅逻辑。
+RECOMMENDED_ACCOUNTS: tuple[tuple[str, str], ...] = (
+    ("成都大学", "校园"),
+    ("成都大学财务处", "校园"),
+    ("成大球知道", "校园"),
+    ("cdu学长科创工作室", "校园"),
+    ("学信网", "升学考研"),
+    ("研招网资讯", "升学考研"),
+    ("四川省教育考试院", "升学考试"),
+    ("四川教育发布", "教育政策"),
+    ("四川人社", "考公考编"),
+    ("成都发布", "就业招聘"),
+    ("金牛人社", "就业招聘"),
+    ("电子商务三创赛", "竞赛"),
+    ("青知活动", "竞赛"),
 )
+RECOMMENDED_NAMES: tuple[str, ...] = tuple(name for name, _ in RECOMMENDED_ACCOUNTS)
+RECOMMENDED_CATEGORY: dict[str, str] = dict(RECOMMENDED_ACCOUNTS)
 
 
 def _decode_bing_link(link: str) -> str:
@@ -159,7 +171,7 @@ def discover_articles(name: str, keywords: list[str], limit: int = 6) -> list[di
     return results
 
 
-def suggest_accounts(query: str, subscribed: Iterable[str] = (), limit: int = 8) -> list[dict]:
+def suggest_accounts(query: str, subscribed: Iterable[str] = (), limit: int = 20) -> list[dict]:
     """公众号输入框候选：推荐名单 + 已收录账号 + 已订阅账号。"""
     q = (query or "").strip().casefold()
     known = load_accounts()
@@ -167,11 +179,11 @@ def suggest_accounts(query: str, subscribed: Iterable[str] = (), limit: int = 8)
     candidates: list[dict] = []
     seen: set[str] = set()
 
-    def add(name: str, verified: bool) -> None:
+    def add(name: str, verified: bool, category: str = "") -> None:
         key = name.casefold()
         if key in seen:
             return
-        if q and q not in key:
+        if q and q not in key and q not in category.casefold():
             return
         seen.add(key)
         candidates.append(
@@ -179,18 +191,25 @@ def suggest_accounts(query: str, subscribed: Iterable[str] = (), limit: int = 8)
                 "name": name,
                 "verified": verified,
                 "subscribed": key in subscribed_set,
+                "category": category,
             }
         )
 
-    for name in RECOMMENDED_ACCOUNTS:
-        add(name, True)
+    for name, category in RECOMMENDED_ACCOUNTS:
+        add(name, True, category)
     for name, entry in known.items():
         if not name or not name.strip():
             continue
-        add(name.strip(), bool(entry.get("articles")))
+        clean = name.strip()
+        add(clean, bool(entry.get("articles")), RECOMMENDED_CATEGORY.get(clean, "已收录"))
     for name in subscribed:
         if name and name.strip():
-            add(name.strip(), name.strip().casefold() in {n.casefold() for n in RECOMMENDED_ACCOUNTS})
+            clean = name.strip()
+            add(
+                clean,
+                clean.casefold() in {n.casefold() for n in RECOMMENDED_NAMES},
+                RECOMMENDED_CATEGORY.get(clean, "已订阅"),
+            )
     return candidates[:limit]
 
 
@@ -203,7 +222,7 @@ def verify_account(name: str) -> dict:
         return result
 
     key = account.casefold()
-    recommended = next((n for n in RECOMMENDED_ACCOUNTS if n.casefold() == key), "")
+    recommended = next((n for n in RECOMMENDED_NAMES if n.casefold() == key), "")
     if recommended:
         result.update(exists=True, matched=recommended, source="推荐")
         return result

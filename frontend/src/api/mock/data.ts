@@ -763,10 +763,19 @@ export function mockDiscoverWechat(name: string, keywords: string[]): WechatDisc
 
 /** Mock：公众号输入框推荐 */
 export const mockWechatSuggestions: WechatAccountSuggestion[] = [
-  { name: '成都大学', verified: true, subscribed: false },
-  { name: '成都大学财务处', verified: true, subscribed: false },
-  { name: '成大球知道', verified: true, subscribed: false },
-  { name: 'cdu学长科创工作室', verified: true, subscribed: false },
+  { name: '成都大学', verified: true, subscribed: false, category: '校园' },
+  { name: '成都大学财务处', verified: true, subscribed: false, category: '校园' },
+  { name: '成大球知道', verified: true, subscribed: false, category: '校园' },
+  { name: 'cdu学长科创工作室', verified: true, subscribed: false, category: '校园' },
+  { name: '学信网', verified: true, subscribed: false, category: '升学考研' },
+  { name: '研招网资讯', verified: true, subscribed: false, category: '升学考研' },
+  { name: '四川省教育考试院', verified: true, subscribed: false, category: '升学考试' },
+  { name: '四川教育发布', verified: true, subscribed: false, category: '教育政策' },
+  { name: '四川人社', verified: true, subscribed: false, category: '考公考编' },
+  { name: '成都发布', verified: true, subscribed: false, category: '就业招聘' },
+  { name: '金牛人社', verified: true, subscribed: false, category: '就业招聘' },
+  { name: '电子商务三创赛', verified: true, subscribed: false, category: '竞赛' },
+  { name: '青知活动', verified: true, subscribed: false, category: '竞赛' },
 ]
 
 /** Mock：公众号存在性校验 */

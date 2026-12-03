@@ -392,6 +392,10 @@ onMounted(load)
             @select="onAccountSelect"
             @input="onAccountInput"
           >
+            <template #default="{ item }">
+              <span class="suggest-name">{{ item.value }}</span>
+              <span v-if="item.category" class="suggest-category">{{ item.category }}</span>
+            </template>
             <template #append>
               <el-button :loading="checkingAccount" @click="verifyAccount">验证</el-button>
             </template>
@@ -454,6 +458,14 @@ onMounted(load)
 }
 .account-input {
   width: 100%;
+}
+.suggest-name {
+  font-size: 14px;
+}
+.suggest-category {
+  float: right;
+  font-size: 12px;
+  color: var(--zg-text-secondary);
 }
 .account-check {
   margin-top: 8px;

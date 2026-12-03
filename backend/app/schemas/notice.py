@@ -102,6 +102,7 @@ class WechatAccountSuggestion(BaseModel):
     name: str
     verified: bool = True
     subscribed: bool = False
+    category: str = ""
 
 
 class WechatAccountCheckResult(BaseModel):
