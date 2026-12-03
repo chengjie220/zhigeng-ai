@@ -2,7 +2,9 @@
 import pytest
 
 import app.crawlers.wechat_account as wa
+import app.services.wechat_catalog as wc
 import app.services.wechat_discovery as wd
+import app.services.wechat_live as wl
 from app.crawlers.wechat_account import account_name_from, account_url
 from app.models import PushEvent
 from app.services.wechat_discovery import extract_wechat_urls
@@ -10,12 +12,17 @@ from app.services.wechat_discovery import extract_wechat_urls
 
 @pytest.fixture(autouse=True)
 def isolated_account_file(tmp_path):
-    """测试只写临时清单，不能污染 backend/data/wechat_accounts.json。"""
+    """测试只写临时清单，不能污染 backend/data 下的真实数据。"""
     original = wa.ACCOUNTS_FILE
+    original_catalog = wc.CATALOG_FILE
     wa.ACCOUNTS_FILE = tmp_path / "wechat_accounts.json"
     wa.ACCOUNTS_FILE.write_text("{}", encoding="utf-8")
+    wc.CATALOG_FILE = tmp_path / "wechat_catalog.json"
+    wl.clear_cache()
     yield
     wa.ACCOUNTS_FILE = original
+    wc.CATALOG_FILE = original_catalog
+    wl.clear_cache()
 
 
 def test_account_url_roundtrip():
@@ -91,6 +98,8 @@ def test_check_now_without_account_sources(client):
 
 
 def test_wechat_suggest_and_check(client, monkeypatch):
+    # 验证链路里会用到实时检索，测试中一律置空，保证不碰真实网络
+    monkeypatch.setattr(wd, "search_accounts", lambda *a, **k: [])
     suggestions = client.get("/api/v1/sources/wechat/suggest").json()
     names = [item["name"] for item in suggestions]
     assert "成都大学" in names
@@ -107,7 +116,7 @@ def test_wechat_suggest_and_check(client, monkeypatch):
 
     checked = client.get("/api/v1/sources/wechat/check", params={"name": "成都大学"}).json()
     assert checked["exists"] is True
-    assert checked["source"] == "推荐"
+    assert checked["source"] == "目录"
 
     checked = client.get("/api/v1/sources/wechat/check", params={"name": "学信网"}).json()
     assert checked["exists"] is True
@@ -122,15 +131,90 @@ def test_wechat_suggest_and_check(client, monkeypatch):
     assert checked["exists"] is True
     assert checked["source"] == "公开检索"
 
+    # 验证通过的号自动进入目录，下次不用再联网也能作为候选出现
+    names = [
+        item["name"]
+        for item in client.get(
+            "/api/v1/sources/wechat/suggest", params={"q": "测试"}
+        ).json()
+    ]
+    assert "测试公众号" in names
+
     checked = client.get("/api/v1/sources/wechat/check", params={"name": "不存在的公众号"}).json()
     assert checked["exists"] is False
 
 
 def test_create_wechat_account_requires_verification(client, monkeypatch):
     monkeypatch.setattr(wd, "discover_articles", lambda *a, **k: [])
+    monkeypatch.setattr(wd, "search_accounts", lambda *a, **k: [])
     resp = client.post(
         "/api/v1/sources",
         json={"name": "", "url": "", "account_name": "未核实公众号"},
     )
     assert resp.status_code == 400
-    assert "未找到" in resp.json()["detail"]
+
+
+def test_resolve_wechat_article(client, monkeypatch):
+    import app.api.sources as sources_api
+
+    monkeypatch.setattr(
+        sources_api,
+        "resolve_article",
+        lambda url: {"ok": True, "account": "成都大学", "title": "推文", "reason": ""},
+    )
+    data = client.get(
+        "/api/v1/sources/wechat/resolve", params={"url": "https://mp.weixin.qq.com/s/demo"}
+    ).json()
+    assert data["ok"] is True
+    assert data["account"] == "成都大学"
+
+
+def test_resolve_rejects_non_wechat_url(client):
+    # 非公众号链接直接拒绝，不发网络请求
+    bad = client.get(
+        "/api/v1/sources/wechat/resolve", params={"url": "https://example.com/a"}
+    ).json()
+    assert bad["ok"] is False
+    assert bad["reason"]
+
+
+def test_live_search_feeds_catalog(client, monkeypatch):
+    """实时检索到的公众号应排在前面，并写入目录供下次直接使用。"""
+
+    def fake_live(keyword: str, limit: int = 6):
+        if "考研" in keyword:
+            return [
+                {
+                    "name": "某考研研究所",
+                    "category": "实时",
+                    "hint": "2027 考研报名时间公布",
+                    "url": "https://mp.weixin.qq.com/s/demo",
+                }
+            ]
+        return []
+
+    monkeypatch.setattr(wd, "search_accounts", fake_live)
+    items = client.get(
+        "/api/v1/sources/wechat/suggest", params={"q": "考研", "live": True}
+    ).json()
+    assert items[0]["name"] == "某考研研究所"
+    assert items[0]["source"] == "live"
+    assert items[0]["hint"]
+
+    # 关闭实时检索后，目录里仍然有这个号（说明它已经自增长进目录）
+    monkeypatch.setattr(wd, "search_accounts", lambda *a, **k: [])
+    again = client.get("/api/v1/sources/wechat/suggest", params={"q": "考研"}).json()
+    assert any(i["name"] == "某考研研究所" and i["source"] == "catalog" for i in again)
+
+
+def test_live_search_failure_keeps_catalog(client, monkeypatch):
+    """联网检索失败时不能报错，应退回本地目录候选。"""
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("network down")
+
+    monkeypatch.setattr(wd, "search_accounts", boom)
+    items = client.get(
+        "/api/v1/sources/wechat/suggest", params={"q": "成都", "live": True}
+    ).json()
+    assert any(item["name"] == "成都大学" for item in items)

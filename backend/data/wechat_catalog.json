@@ -1,0 +1,82 @@
+{
+  "accounts": {
+    "成都大学": {
+      "category": "校园",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "成都大学财务处": {
+      "category": "校园",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "成大球知道": {
+      "category": "校园",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "cdu学长科创工作室": {
+      "category": "校园",
+      "source": "文章链接",
+      "verified_at": "2026-12-03 20:09",
+      "hits": 1
+    },
+    "学信网": {
+      "category": "升学考研",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "研招网资讯": {
+      "category": "升学考研",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "四川省教育考试院": {
+      "category": "升学考试",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "四川教育发布": {
+      "category": "教育政策",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "四川人社": {
+      "category": "考公考编",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "成都发布": {
+      "category": "就业招聘",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "金牛人社": {
+      "category": "就业招聘",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "电子商务三创赛": {
+      "category": "竞赛",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    },
+    "青知活动": {
+      "category": "竞赛",
+      "source": "种子",
+      "verified_at": "",
+      "hits": 0
+    }
+  }
+}

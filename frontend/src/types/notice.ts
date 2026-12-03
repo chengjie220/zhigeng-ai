@@ -111,6 +111,10 @@ export interface WechatAccountSuggestion {
   verified: boolean
   subscribed: boolean
   category: string
+  /** 候选来源：live=本次实时联网检索，catalog=已核实目录 */
+  source?: string
+  /** 实时检索命中的文章标题，用于提示为什么推荐它 */
+  hint?: string
 }
 
 /** 公众号存在性校验 */
@@ -119,6 +123,13 @@ export interface WechatAccountCheckResult {
   exists: boolean
   matched: string
   source: string
+  reason: string
+}
+
+export interface WechatResolveResult {
+  ok: boolean
+  account: string
+  title: string
   reason: string
 }
 

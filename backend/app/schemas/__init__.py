@@ -10,6 +10,7 @@ from app.schemas.notice import (
     WechatDiscoverResult,
     WechatAccountSuggestion,
     WechatAccountCheckResult,
+    WechatResolveResult,
     SourceItem,
     SourceProbeResult,
     SourceSearchResult,
@@ -28,6 +29,7 @@ __all__ = [
     "WechatDiscoverResult",
     "WechatAccountSuggestion",
     "WechatAccountCheckResult",
+    "WechatResolveResult",
     "PushEventItem",
     "PushCheckResult",
 ]

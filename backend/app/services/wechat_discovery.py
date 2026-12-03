@@ -23,6 +23,8 @@ import httpx
 from app.crawlers.wechat import WechatCrawler, is_wechat_article
 from app.crawlers.wechat_account import load_accounts, save_accounts
 from app.services.deduplicate import normalize_url
+from app.services.wechat_catalog import load_catalog, upsert_account
+from app.services.wechat_live import live_blocked, remember_account, search_accounts
 
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -34,25 +36,8 @@ _QUERY_TEMPLATES = (
     '"{name}" {keyword} 公众号',
 )
 
-# 输入框推荐名单：只放已公开可核实的账号，不凭空生成候选。
-# (公众号名, 类别) —— 类别仅用于输入框候选展示，不参与订阅逻辑。
-RECOMMENDED_ACCOUNTS: tuple[tuple[str, str], ...] = (
-    ("成都大学", "校园"),
-    ("成都大学财务处", "校园"),
-    ("成大球知道", "校园"),
-    ("cdu学长科创工作室", "校园"),
-    ("学信网", "升学考研"),
-    ("研招网资讯", "升学考研"),
-    ("四川省教育考试院", "升学考试"),
-    ("四川教育发布", "教育政策"),
-    ("四川人社", "考公考编"),
-    ("成都发布", "就业招聘"),
-    ("金牛人社", "就业招聘"),
-    ("电子商务三创赛", "竞赛"),
-    ("青知活动", "竞赛"),
-)
-RECOMMENDED_NAMES: tuple[str, ...] = tuple(name for name, _ in RECOMMENDED_ACCOUNTS)
-RECOMMENDED_CATEGORY: dict[str, str] = dict(RECOMMENDED_ACCOUNTS)
+# 输入框候选来自 backend/data/wechat_catalog.json：种子目录 + 实时检索/验证自动扩充，
+# 不再在代码里维护写死的推荐名单（见 app/services/wechat_catalog.py）。
 
 
 def _decode_bing_link(link: str) -> str:
@@ -171,17 +156,27 @@ def discover_articles(name: str, keywords: list[str], limit: int = 6) -> list[di
     return results
 
 
-def suggest_accounts(query: str, subscribed: Iterable[str] = (), limit: int = 20) -> list[dict]:
-    """公众号输入框候选：推荐名单 + 已收录账号 + 已订阅账号。"""
+def suggest_accounts(
+    query: str,
+    subscribed: Iterable[str] = (),
+    limit: int = 20,
+    live: bool = False,
+) -> list[dict]:
+    """公众号输入框候选。
+
+    live=True 时先做一次实时联网检索（关键词 → 公众号图文 → 真实账号名），
+    结果会写入目录；检索被限流或失败时自动退化为目录 + 已收录 + 已订阅。
+    """
     q = (query or "").strip().casefold()
+    catalog = load_catalog()
     known = load_accounts()
     subscribed_set = {s.strip().casefold() for s in subscribed if s and s.strip()}
     candidates: list[dict] = []
     seen: set[str] = set()
 
-    def add(name: str, verified: bool, category: str = "") -> None:
+    def add(name: str, verified: bool, category: str, source: str, hint: str = "") -> None:
         key = name.casefold()
-        if key in seen:
+        if not name or key in seen:
             return
         if q and q not in key and q not in category.casefold():
             return
@@ -192,29 +187,43 @@ def suggest_accounts(query: str, subscribed: Iterable[str] = (), limit: int = 20
                 "verified": verified,
                 "subscribed": key in subscribed_set,
                 "category": category,
+                "source": source,
+                "hint": hint,
             }
         )
 
-    for name, category in RECOMMENDED_ACCOUNTS:
-        add(name, True, category)
+    if live and q:
+        try:
+            for hit in search_accounts(query, limit=6):
+                add(hit["name"], True, hit.get("category") or "实时", "live", hit.get("hint", ""))
+                try:
+                    # 实时检索到的号写进目录，下次即使检索被限流也能给出候选
+                    upsert_account(hit["name"], source="联网检索")
+                except Exception:  # noqa: BLE001 —— 目录写入失败不影响本次候选
+                    pass
+        except Exception:  # noqa: BLE001 —— 联网失败不影响本地候选
+            pass
+
+    # 命中次数高的优先，目录会随真实检索不断扩充
+    ordered = sorted(
+        catalog.items(),
+        key=lambda kv: (-int(kv[1].get("hits") or 0), kv[0]),
+    )
+    for name, meta in ordered:
+        add(name.strip(), True, meta.get("category") or "已核实", "catalog")
     for name, entry in known.items():
         if not name or not name.strip():
             continue
         clean = name.strip()
-        add(clean, bool(entry.get("articles")), RECOMMENDED_CATEGORY.get(clean, "已收录"))
+        add(clean, bool(entry.get("articles")), "已收录", "crawled")
     for name in subscribed:
         if name and name.strip():
-            clean = name.strip()
-            add(
-                clean,
-                clean.casefold() in {n.casefold() for n in RECOMMENDED_NAMES},
-                RECOMMENDED_CATEGORY.get(clean, "已订阅"),
-            )
+            add(name.strip(), True, "已订阅", "subscribed")
     return candidates[:limit]
 
 
 def verify_account(name: str) -> dict:
-    """添加前确认公众号存在：先查已核实名单，再用公开检索交叉校验。"""
+    """添加前确认公众号存在：先查目录，再用公开检索实时交叉校验。"""
     account = (name or "").strip()
     result = {"name": account, "exists": False, "matched": "", "source": "", "reason": ""}
     if not account:
@@ -222,9 +231,10 @@ def verify_account(name: str) -> dict:
         return result
 
     key = account.casefold()
-    recommended = next((n for n in RECOMMENDED_NAMES if n.casefold() == key), "")
-    if recommended:
-        result.update(exists=True, matched=recommended, source="推荐")
+    catalog = load_catalog()
+    matched = next((n for n in catalog if n.strip().casefold() == key), "")
+    if matched:
+        result.update(exists=True, matched=matched, source="目录")
         return result
 
     known = load_accounts()
@@ -238,17 +248,40 @@ def verify_account(name: str) -> dict:
 
     try:
         articles = discover_articles(account, [], limit=2)
-    except Exception:  # noqa: BLE001 —— 检索失败时不阻止输入，但明确标记为未核实
-        result["reason"] = "暂时无法验证，请稍后重试"
-        return result
+    except Exception:  # noqa: BLE001 —— 搜索引擎失败时改用实时检索兜底
+        articles = []
 
     for article in articles:
         actual = (article.get("account") or "").strip()
         if actual and (key in actual.casefold() or actual.casefold() in key):
+            # 验证通过的号写进目录，下次直接从候选里出现，不用再联网碰运气
+            try:
+                remember_account(actual)
+            except Exception:  # noqa: BLE001 —— 目录写入失败不影响本次结果
+                pass
             result.update(exists=True, matched=actual, source="公开检索")
             return result
 
-    result["reason"] = "未找到可核实的公开文章，请从推荐中选择或检查名称"
+    # Bing 不返回公众号图文时，用实时检索再试一次
+    try:
+        hits = search_accounts(account, limit=5)
+    except Exception:  # noqa: BLE001
+        hits = []
+    for hit in hits:
+        actual = (hit.get("name") or "").strip()
+        if actual and (key in actual.casefold() or actual.casefold() in key):
+            if actual != account:
+                try:
+                    remember_account(actual)
+                except Exception:  # noqa: BLE001
+                    pass
+            result.update(exists=True, matched=actual, source="实时检索")
+            return result
+
+    if live_blocked():
+        result["reason"] = "检索接口正在限流，可粘贴该号任意一篇推文链接来确认"
+        return result
+    result["reason"] = "没检索到这个号，可粘贴该号的一篇推文链接再试"
     return result
 
 

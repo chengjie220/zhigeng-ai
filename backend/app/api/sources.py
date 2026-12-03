@@ -22,6 +22,7 @@ from app.schemas import (
     WechatAccountSuggestion,
     WechatArticleCandidate,
     WechatDiscoverResult,
+    WechatResolveResult,
 )
 from app.services.source_discovery import probe_url, search_sites
 from app.services.wechat_discovery import (
@@ -29,6 +30,7 @@ from app.services.wechat_discovery import (
     suggest_accounts,
     verify_account,
 )
+from app.services.wechat_live import remember_account, resolve_article
 
 router = APIRouter()
 
@@ -72,21 +74,30 @@ def probe_source(url: str):
 
 
 @router.get("/sources/wechat/suggest", response_model=list[WechatAccountSuggestion])
-def suggest_wechat_accounts(q: str = "", db: Session = Depends(get_db)):
-    """公众号输入框候选，空查询返回全部推荐。"""
+def suggest_wechat_accounts(q: str = "", live: bool = False, db: Session = Depends(get_db)):
+    """公众号输入框候选；live=true 时先实时联网检索关键词相关的公众号。"""
     subscribed = [
         account_name_from(s.url)
         for s in db.execute(
             select(Source).where(Source.parser_key == "wechat_account")
         ).scalars().all()
     ]
-    return [WechatAccountSuggestion(**item) for item in suggest_accounts(q, subscribed)]
+    return [
+        WechatAccountSuggestion(**item)
+        for item in suggest_accounts(q, subscribed, live=live)
+    ]
 
 
 @router.get("/sources/wechat/check", response_model=WechatAccountCheckResult)
 def check_wechat_account(name: str):
     """添加前确认公众号是否存在，避免订阅拼错或不存在的名字。"""
     return WechatAccountCheckResult(**verify_account(name))
+
+
+@router.get("/sources/wechat/resolve", response_model=WechatResolveResult)
+def resolve_wechat_url(url: str):
+    """粘贴该号任意一篇推文链接，实时读出真实公众号名（不依赖搜索引擎）。"""
+    return WechatResolveResult(**resolve_article(url))
 
 
 @router.get("/sources/wechat/discover", response_model=WechatDiscoverResult)
@@ -145,6 +156,11 @@ def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)):
         entry["keywords"] = keywords
         accounts[account] = entry
         save_accounts(accounts)
+        # 订阅成功的号写进目录，后续输入框直接作为候选出现
+        try:
+            remember_account(account)
+        except Exception:  # noqa: BLE001 —— 目录写入失败不影响订阅
+            pass
         source = Source(
             name=name[:128],
             url=account_link[:512],

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { checkWechatAccount, suggestWechatAccounts } from '@/api/sources'
+import { checkWechatAccount, resolveWechatArticle, suggestWechatAccounts } from '@/api/sources'
 
 describe('公众号推荐与存在性校验', () => {
   it('输入关键词时能筛出已核实的公众号', async () => {
@@ -27,5 +27,15 @@ describe('公众号推荐与存在性校验', () => {
     const unknown = await checkWechatAccount('随便编的公众号')
     expect(unknown.exists).toBe(false)
     expect(unknown.reason).toBeTruthy()
+  })
+
+  it('实时检索与文章链接识别都走真实接口', async () => {
+    const live = await suggestWechatAccounts('考研', true)
+    expect(Array.isArray(live)).toBe(true)
+    expect(live.every((item) => typeof item.source === 'string')).toBe(true)
+
+    const resolved = await resolveWechatArticle('https://mp.weixin.qq.com/s/demo')
+    expect(resolved.ok).toBe(true)
+    expect(resolved.account).toBeTruthy()
   })
 })

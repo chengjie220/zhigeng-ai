@@ -16,6 +16,7 @@ import type {
   WechatAccountCheckResult,
   WechatAccountSuggestion,
   WechatDiscoverResult,
+  WechatResolveResult,
 } from '@/types/notice'
 
 function delay<T>(data: T, ms = 200): Promise<T> {
@@ -47,16 +48,22 @@ export async function probeSourceUrl(url: string): Promise<SourceProbeResult> {
   return (await request.get('/sources/probe', { params: { url } })) as SourceProbeResult
 }
 
-/** 公众号输入框推荐列表 */
-export async function suggestWechatAccounts(q = ''): Promise<WechatAccountSuggestion[]> {
+/** 公众号输入框候选；live=true 时让后端实时联网检索该关键词相关的公众号 */
+export async function suggestWechatAccounts(
+  q = '',
+  live = false,
+): Promise<WechatAccountSuggestion[]> {
   if (USE_MOCK) {
     const kw = q.trim().toLowerCase()
     const matched = mockWechatSuggestions.filter(
       (s) => s.name.toLowerCase().includes(kw) || s.category.toLowerCase().includes(kw),
     )
-    return delay(matched)
+    return delay(matched.map((s) => ({ ...s, source: 'catalog' })), live ? 400 : 120)
   }
-  return (await request.get('/sources/wechat/suggest', { params: { q } })) as WechatAccountSuggestion[]
+  return (await request.get('/sources/wechat/suggest', {
+    params: { q, live },
+    timeout: live ? 25000 : 8000,
+  })) as WechatAccountSuggestion[]
 }
 
 /** 添加前确认公众号存在 */
@@ -68,6 +75,17 @@ export async function checkWechatAccount(name: string): Promise<WechatAccountChe
   return (await request.get('/sources/wechat/check', {
     params: { name: name.trim() },
   })) as WechatAccountCheckResult
+}
+
+/** 粘贴一篇公众号文章链接，实时识别真实账号名 */
+export async function resolveWechatArticle(url: string): Promise<WechatResolveResult> {
+  if (USE_MOCK) {
+    return delay({ ok: true, account: 'cdu学长科创工作室', title: '示例推文', reason: '' }, 300)
+  }
+  return (await request.get('/sources/wechat/resolve', {
+    params: { url },
+    timeout: 20000,
+  })) as WechatResolveResult
 }
 
 /** 按公众号名 + 关键词公开检索文章（只读） */

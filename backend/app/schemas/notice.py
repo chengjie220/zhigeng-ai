@@ -97,12 +97,14 @@ class WechatDiscoverResult(BaseModel):
 
 
 class WechatAccountSuggestion(BaseModel):
-    """公众号输入框的候选：名称、是否已核实、是否已订阅。"""
+    """公众号输入框的候选：名称、是否已核实、是否已订阅、来源（实时/目录）。"""
 
     name: str
     verified: bool = True
     subscribed: bool = False
     category: str = ""
+    source: str = ""
+    hint: str = ""
 
 
 class WechatAccountCheckResult(BaseModel):
@@ -112,6 +114,15 @@ class WechatAccountCheckResult(BaseModel):
     exists: bool
     matched: str = ""
     source: str = ""
+    reason: str = ""
+
+
+class WechatResolveResult(BaseModel):
+    """从一篇公众号文章链接触发，读出真实账号名。"""
+
+    ok: bool
+    account: str = ""
+    title: str = ""
     reason: str = ""
 
 

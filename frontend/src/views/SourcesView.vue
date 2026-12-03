@@ -7,6 +7,7 @@ import {
   createSource,
   getSources,
   probeSourceUrl,
+  resolveWechatArticle,
   searchSourceSites,
   suggestWechatAccounts,
 } from '@/api/sources'
@@ -48,6 +49,7 @@ const customKeyword = ref('')
 const accountSuggestions = ref<WechatAccountSuggestion[]>([])
 const accountCheck = ref<WechatAccountCheckResult | null>(null)
 const checkingAccount = ref(false)
+const liveSearching = ref(false)
 const WECHAT_KEYWORDS = ['竞赛', '公示', '考试', '招聘', '活动', '讲座']
 const accountLink = computed(() => `wechat-account://${accountName.value.trim()}`)
 const checkingNow = ref(false)
@@ -98,16 +100,90 @@ async function loadAccountSuggestions() {
   }
 }
 
-function queryAccountSuggestions(query: string, cb: (items: AccountSuggestionOption[]) => void) {
+function localMatches(query: string): AccountSuggestionOption[] {
   const q = query.trim().toLowerCase()
-  const items = accountSuggestions.value
-    .filter((s) => !q || s.name.toLowerCase().includes(q))
+  return accountSuggestions.value
+    .filter(
+      (s) =>
+        !q || s.name.toLowerCase().includes(q) || (s.category || '').toLowerCase().includes(q),
+    )
     .map((s) => ({ ...s, value: s.name }))
-  cb(items)
 }
 
-function onAccountInput() {
+/** 输入即联网：先给本地已核实候选，再异步补上实时检索结果 */
+let liveSeq = 0
+function queryAccountSuggestions(query: string, cb: (items: AccountSuggestionOption[]) => void) {
+  const local = localMatches(query)
+  cb(local)
+  const q = query.trim()
+  if (q.length < 2 || /^https?:\/\//i.test(q)) {
+    liveSearching.value = false
+    return
+  }
+  void runLiveSuggest(q, cb, local)
+}
+
+async function runLiveSuggest(
+  q: string,
+  cb: (items: AccountSuggestionOption[]) => void,
+  local: AccountSuggestionOption[],
+) {
+  const seq = ++liveSeq
+  liveSearching.value = true
+  try {
+    const result = await suggestWechatAccounts(q, true)
+    if (seq !== liveSeq) return
+    const seen = new Set<string>()
+    const merged: AccountSuggestionOption[] = []
+    for (const item of result) {
+      const key = item.name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push({ ...item, value: item.name })
+    }
+    // 本地候选可能比检索结果更全（例如已订阅但没被检索到），补在后面
+    for (const item of local) {
+      const key = item.name.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      merged.push(item)
+    }
+    cb(merged)
+  } catch {
+    // 联网检索失败时保留本地候选，不打断输入
+  } finally {
+    if (seq === liveSeq) liveSearching.value = false
+  }
+}
+
+let resolvingUrl = ''
+async function onAccountInput(value: string) {
   accountCheck.value = null
+  const text = (value || '').trim()
+  // 直接粘贴该号任意一篇推文链接：抓页面读真实账号名，不依赖搜索引擎
+  if (!/^https?:\/\//i.test(text) || !text.includes('mp.weixin.qq.com')) return
+  if (text === resolvingUrl) return
+  resolvingUrl = text
+  try {
+    const result = await resolveWechatArticle(text)
+    if (accountName.value.trim() !== text) return
+    if (result.ok && result.account) {
+      accountName.value = result.account
+      accountCheck.value = {
+        name: result.account,
+        exists: true,
+        matched: result.account,
+        source: '文章链接',
+        reason: '',
+      }
+    } else if (result.reason) {
+      resolvingUrl = ''
+      ElMessage.warning(result.reason)
+    }
+  } catch {
+    resolvingUrl = ''
+    ElMessage.warning('文章读取失败，请检查链接')
+  }
 }
 
 function onAccountSelect(item: AccountSuggestionOption) {
@@ -120,7 +196,7 @@ function onAccountSelect(item: AccountSuggestionOption) {
         name: item.name,
         exists: true,
         matched: item.name,
-        source: '推荐',
+        source: item.source === 'live' ? '实时检索' : '目录',
         reason: '',
       }
     : null
@@ -387,19 +463,26 @@ onMounted(load)
             v-model="accountName"
             class="account-input"
             :fetch-suggestions="queryAccountSuggestions"
-            placeholder="输入公众号名称，或从推荐中选择"
+            :debounce="400"
+            placeholder="输入公众号名称，边打边联网搜索"
             clearable
             @select="onAccountSelect"
             @input="onAccountInput"
           >
             <template #default="{ item }">
-              <span class="suggest-name">{{ item.value }}</span>
-              <span v-if="item.category" class="suggest-category">{{ item.category }}</span>
+              <div class="suggest-row">
+                <span class="suggest-name">{{ item.value }}</span>
+                <span v-if="item.category" class="suggest-category">{{ item.category }}</span>
+              </div>
+              <div v-if="item.source === 'live' && item.hint" class="suggest-hint">
+                {{ item.hint }}
+              </div>
             </template>
             <template #append>
               <el-button :loading="checkingAccount" @click="verifyAccount">验证</el-button>
             </template>
           </el-autocomplete>
+          <div v-if="liveSearching" class="live-tip">正在联网检索公众号…</div>
           <div
             v-if="accountCheck"
             class="account-check"
@@ -459,12 +542,30 @@ onMounted(load)
 .account-input {
   width: 100%;
 }
+.suggest-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
 .suggest-name {
   font-size: 14px;
 }
 .suggest-category {
-  float: right;
+  flex: none;
   font-size: 12px;
+  color: var(--zg-text-secondary);
+}
+.suggest-hint {
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--zg-text-secondary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.live-tip {
+  margin-top: 6px;
+  font-size: 12.5px;
   color: var(--zg-text-secondary);
 }
 .account-check {
