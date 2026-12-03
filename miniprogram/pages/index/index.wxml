@@ -34,16 +34,22 @@
         </view>
     </view>
 
-    <!-- 分类 -->
-    <scroll-view class="chips" scroll-x enable-flex show-scrollbar="{{false}}">
-        <view
-            wx:for="{{categories}}"
-            wx:key="*this"
-            class="chip {{category === item ? 'chip-on' : ''}}"
-            data-category="{{item}}"
-            bindtap="onCategoryTap"
-        >{{item}}</view>
-    </scroll-view>
+    <!-- 分类：类别由数据推导，「我关注的」排在最前，右侧固定一个类别管理入口 -->
+    <view class="cat-bar">
+        <scroll-view class="chips" scroll-x enable-flex show-scrollbar="{{false}}">
+            <view
+                wx:for="{{chips}}"
+                wx:key="key"
+                class="chip {{category === item.key ? 'chip-on' : ''}}"
+                data-category="{{item.key}}"
+                bindtap="onCategoryTap"
+            >{{item.label}}</view>
+        </scroll-view>
+        <view class="cat-more" bindtap="openCatSheet">
+            <text class="cat-more-label">{{focusActive ? '关注 ' + focusCount + '/' + categoryCount : categoryCount + ' 类'}}</text>
+            <text class="cat-more-ico">⚙</text>
+        </view>
+    </view>
 
     <!-- 排序：只留文字，不占一层背景 -->
     <view class="sorts">
@@ -118,4 +124,42 @@
     <!-- 加载更多 / 到底提示放在通栏容器之外，避免变成白色卡片的一部分 -->
     <view wx:if="{{viewState === 'ready' && loadingMore}}" class="more">加载更多…</view>
     <view wx:if="{{viewState === 'ready' && !loadingMore && !hasMore && list.length > 3}}" class="more">已经到底了 · 共 {{total}} 条</view>
+
+    <!-- 类别管理：底部半屏，勾选即生效，不选等于全部 -->
+    <view wx:if="{{catSheet}}" class="sheet-mask" bindtap="closeCatSheet"></view>
+    <view class="sheet {{catSheet ? 'sheet-on' : ''}}">
+        <view class="sheet-head">
+            <text class="sheet-title">选择要关注的类别</text>
+            <text class="sheet-close" bindtap="closeCatSheet">×</text>
+        </view>
+        <text class="sheet-tip">勾选的类别会组成「我关注的」视图；一个都不勾就是看全部</text>
+        <scroll-view class="sheet-body" scroll-y>
+            <view wx:for="{{catGroups}}" wx:key="key" class="pref-group">
+                <view class="pref-head">
+                    <text class="pref-group-name">{{item.key}}</text>
+                    <text class="pref-group-desc">{{item.desc}}</text>
+                </view>
+                <view
+                    wx:for="{{item.categories}}"
+                    wx:for-item="cat"
+                    wx:key="name"
+                    class="pref-row"
+                    data-name="{{cat.name}}"
+                    bindtap="toggleCat"
+                >
+                    <view class="cb {{cat.checked ? 'cb-on' : ''}}">
+                        <text wx:if="{{cat.checked}}" class="cb-tick">✓</text>
+                    </view>
+                    <text class="pref-name">{{cat.name}}</text>
+                    <text class="pref-count">{{cat.count}}</text>
+                </view>
+            </view>
+            <view wx:if="{{!catGroups.length}}" class="pref-empty">还没读到类别，下拉刷新试试</view>
+        </scroll-view>
+        <view class="sheet-foot">
+            <text class="sheet-act" bindtap="selectAllCats">全选</text>
+            <text class="sheet-act" bindtap="clearCats">不筛选</text>
+            <view class="sheet-done" bindtap="closeCatSheet">完成</view>
+        </view>
+    </view>
 </view>

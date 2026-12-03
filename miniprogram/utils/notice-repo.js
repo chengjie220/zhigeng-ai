@@ -35,8 +35,7 @@ function describeError(err) {
     return msg || '未知错误'
 }
 
-/** 十四类之外的兜底分组，顺序即首页筛选条的顺序 */
-const CATEGORIES = ['全部', '竞赛', '活动', '公示', '招投标', '考试安排', '选课成绩']
+/* 类别不再写死：首页分类条由 fetchCategories 从数据推导，新增来源后自动变长 */
 
 function toNotice(row) {
     const deadline = deadlineInfo(row.deadline_date, row.deadline_time)
@@ -85,14 +84,39 @@ function activeCutoff(today) {
 /** 分类 / 关键词这些共用筛选条件 */
 function baseQuery(opt) {
     let query = cloud.database.from(TABLE).select(LIST_COLUMNS, { count: 'exact' })
-    if (opt.category && opt.category !== '全部') {
-        query = query.eq('category', opt.category)
+    const cat = opt.category
+    const isAll = !cat || cat === '全部' || cat === '__all__' || cat === '__focus__'
+    if (!isAll) {
+        query = query.eq('category', cat)
+    } else if (opt.categories && opt.categories.length) {
+        // 「关注」视图：一次把关注的多类都取回来
+        query = query.in('category', opt.categories)
     }
     if (opt.keyword) {
         const kw = String(opt.keyword).replace(/[%,()]/g, '')
         if (kw) query = query.or('title.ilike.%' + kw + '%,summary.ilike.%' + kw + '%')
     }
     return query
+}
+
+/** 数据里真实存在的类别及条数：分类条和类别面板都由它推导，新增来源后自动变长 */
+async function fetchCategories() {
+    try {
+        const { data, error } = await withTimeout(
+            cloud.database.from(TABLE).select('category').range(0, 999),
+            '查询类别超时'
+        )
+        if (error) return { list: [], error: describeError(error) }
+        const map = {}
+        ;(data || []).forEach((r) => {
+            const name = (r.category || '').trim()
+            if (name) map[name] = (map[name] || 0) + 1
+        })
+        const list = Object.keys(map).map((name) => ({ name, count: map[name] }))
+        return { list, error: '' }
+    } catch (err) {
+        return { list: [], error: describeError(err) }
+    }
 }
 
 function unpack(res, label) {
@@ -288,8 +312,8 @@ async function countUnread(lastSeen, muted, keywords) {
 }
 
 module.exports = {
-    CATEGORIES,
     EXPIRED_KEEP_DAYS,
+    fetchCategories,
     fetchActive,
     fetchExpired,
     fetchUpcoming,

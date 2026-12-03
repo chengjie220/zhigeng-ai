@@ -1,9 +1,14 @@
 const repo = require('../../utils/notice-repo')
 const subs = require('../../utils/subscriptions')
+const prefs = require('../../utils/category-prefs')
 const { todayHeadline } = require('../../utils/festivals')
 const { startOfWeek, addDays, isoOf } = require('../../utils/format')
 
 const PAGE_SIZE = 15
+
+/** 分类条里的两个特殊项：关注集合 / 不筛选 */
+const CHIP_FOCUS = '__focus__'
+const CHIP_ALL = '__all__'
 
 const CATEGORY_COLOR = {
     竞赛: '#2e7d60',
@@ -66,8 +71,13 @@ Page({
         viewState: 'loading',
         headline: '',
         keyword: '',
-        category: '全部',
-        categories: repo.CATEGORIES,
+        category: CHIP_ALL,
+        chips: [],
+        categoryCount: 0,
+        focusCount: 0,
+        focusActive: false,
+        catSheet: false,
+        catGroups: [],
         sort: 'latest',
         list: [],
         total: 0,
@@ -91,9 +101,12 @@ Page({
         this.expiredLoaded = false
         this.activeTotal = 0
         this.expiredTotal = 0
+        this.catAll = []
+        this.catNames = []
+        this.focused = []
         subs.ensureInited()
         this.setData({ headline: todayHeadline(new Date()) })
-        this.load(true)
+        this.bootstrap()
         this.checkUnread()
         this.loadDeadlineTip()
         // 兜底：真机上请求若既不成功也不报错（域名被拦、网络黑洞），避免永远转圈
@@ -105,6 +118,97 @@ Page({
                 })
             }
         }, 15000)
+    },
+
+    /** 先把类别拉回来（分类条要用），再拉列表，避免首屏闪一下只有「全部」 */
+    async bootstrap() {
+        await this.loadCategories()
+        this.load(true)
+    },
+
+    /** 类别完全由数据推导：新来源带来的「讲座」「其他通知」会自动出现在分类条里 */
+    async loadCategories() {
+        const res = await repo.fetchCategories()
+        this.catAll = res.error ? [] : res.list
+        const counts = {}
+        this.catAll.forEach((c) => {
+            counts[c.name] = c.count
+        })
+        this.catNames = this.catAll
+            .map((c) => c.name)
+            .sort(
+                (a, b) => prefs.orderOf(a) - prefs.orderOf(b) || (counts[b] || 0) - (counts[a] || 0)
+            )
+        this.applyFocus(prefs.readFocus() || [], false)
+    },
+
+    /**
+     * 把关注集合落到 data：决定分类条长什么样、当前选中项是否还合法。
+     * @param {string[]} focused 关注类别
+     * @param {boolean} keep 保留当前选中项（用户刚切换勾选时用）
+     */
+    applyFocus(focused, keep) {
+        const names = this.catNames || []
+        const valid = (focused || []).filter((n) => names.indexOf(n) >= 0)
+        // 勾满等于不筛选，不必多一次 in 查询
+        const hasFocus = valid.length > 0 && valid.length < names.length
+        this.focused = hasFocus ? valid : []
+
+        const chips = []
+        if (hasFocus) chips.push({ key: CHIP_FOCUS, label: '我关注的 ' + valid.length })
+        chips.push({ key: CHIP_ALL, label: '全部' })
+        names.forEach((n) => chips.push({ key: n, label: n }))
+
+        let category = this.data.category
+        if (!keep || !chips.some((c) => c.key === category)) {
+            category = hasFocus ? CHIP_FOCUS : CHIP_ALL
+        }
+        this.setData({
+            chips,
+            focusCount: valid.length,
+            focusActive: hasFocus,
+            categoryCount: names.length,
+            category,
+        })
+    },
+
+    openCatSheet() {
+        this.setData({
+            catSheet: true,
+            catGroups: prefs.buildGroups(this.catAll, this.focused),
+        })
+    },
+
+    closeCatSheet() {
+        this.setData({ catSheet: false })
+    },
+
+    /** 勾/取消一类：即时保存并刷新列表，不用再点「确定」 */
+    toggleCat(e) {
+        const name = e.currentTarget.dataset.name
+        const next = this.focused.slice()
+        const i = next.indexOf(name)
+        if (i >= 0) next.splice(i, 1)
+        else next.push(name)
+        this.commitFocus(next)
+    },
+
+    selectAllCats() {
+        this.commitFocus(this.catNames.slice())
+    },
+
+    clearCats() {
+        this.commitFocus([])
+    },
+
+    commitFocus(keys) {
+        const names = this.catNames || []
+        const valid = (keys || []).filter((n) => names.indexOf(n) >= 0)
+        prefs.writeFocus(valid)
+        // 改完关注就回到「我关注的」视图，否则用户勾了半天看不到列表变化
+        this.applyFocus(valid, false)
+        this.setData({ catGroups: prefs.buildGroups(this.catAll, this.focused) })
+        this.load(true)
     },
 
     onShow() {
@@ -197,6 +301,7 @@ Page({
         }
         const base = {
             category: this.data.category,
+            categories: this.queryCategories(),
             keyword: this.data.keyword,
             page: 0,
             pageSize: PAGE_SIZE,
@@ -228,6 +333,7 @@ Page({
     async loadExpired() {
         const res = await repo.fetchExpired({
             category: this.data.category,
+            categories: this.queryCategories(),
             keyword: this.data.keyword,
         })
         this.expiredLoaded = true
@@ -245,13 +351,19 @@ Page({
             first.sectionNote = '超过 ' + repo.EXPIRED_KEEP_DAYS + ' 天自动收起'
         }
         const activeDone = this.active.length >= this.activeTotal
-        const empty =
+        let empty =
             this.data.sort === 'deadline'
                 ? {
                       title: '眼下没有未截止的机会',
                       desc: '「快截止」只列今天及以后还有截止日期；切回「最新发布」看全部',
                   }
                 : { title: '没有匹配的通知', desc: '换个关键词，或把分类切回「全部」' }
+        if (this.data.category === CHIP_FOCUS) {
+            empty = {
+                title: '关注的类别里没有新内容',
+                desc: '点分类条最右边的「类别」，多勾几类试试',
+            }
+        }
         this.setData({
             viewState: list.length ? 'ready' : 'empty',
             list,
@@ -271,6 +383,7 @@ Page({
             const fetch = this.data.sort === 'deadline' ? repo.fetchUpcoming : repo.fetchActive
             const res = await fetch({
                 category: this.data.category,
+                categories: this.queryCategories(),
                 keyword: this.data.keyword,
                 page,
                 pageSize: PAGE_SIZE,
@@ -309,6 +422,11 @@ Page({
         if (category === this.data.category) return
         this.setData({ category })
         this.load(true)
+    },
+
+    /** 「我关注的」视图才带 in 条件；「全部」和单类不走这里 */
+    queryCategories() {
+        return this.data.category === CHIP_FOCUS ? this.focused : null
     },
 
     onSortTap(e) {
