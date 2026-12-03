@@ -113,8 +113,8 @@ def spa_fallback(full_path: str):
     if full_path:
         candidate = STATIC_DIR / full_path
         if candidate.is_file():
-            return FileResponse(candidate)
+            return FileResponse(candidate, headers={"Cache-Control": "no-cache"})
     index = STATIC_DIR / "index.html"
     if index.is_file():
-        return FileResponse(index)
+        return FileResponse(index, headers={"Cache-Control": "no-cache"})
     raise HTTPException(status_code=404, detail="frontend not built")
