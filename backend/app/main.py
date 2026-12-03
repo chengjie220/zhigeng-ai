@@ -5,6 +5,7 @@
 """
 from contextlib import asynccontextmanager
 from pathlib import Path
+import os
 import threading
 import time
 
@@ -12,7 +13,14 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 
-from app.api import calendar_router, notices_router, qa_router, sources_router, system_router
+from app.api import (
+    calendar_router,
+    notices_router,
+    push_router,
+    qa_router,
+    sources_router,
+    system_router,
+)
 from app.config import get_settings
 from app.database import init_db
 
@@ -42,6 +50,31 @@ def _sync_loop(delay: float = 0) -> None:
         time.sleep(interval)
 
 
+def _wechat_monitor_loop() -> None:
+    """公众号新推文复查：默认每 5 分钟一轮，WECHAT_MONITOR_MINUTES 可配置。"""
+    from app.database import SessionLocal
+    from app.services.monitor import check_accounts
+
+    time.sleep(35)  # 先让端口和健康检查就绪
+    try:
+        minutes = max(0, int(os.getenv("WECHAT_MONITOR_MINUTES", "5")))
+    except ValueError:
+        minutes = 5
+    if minutes == 0:
+        return
+    while True:
+        db = SessionLocal()
+        try:
+            result = check_accounts(db)
+            if result["new"]:
+                print(f"[wechat-monitor] new posts: {result['new']}")
+        except Exception as exc:  # noqa: BLE001 —— 监测失败不退出服务
+            print(f"[wechat-monitor] failed: {exc}")
+        finally:
+            db.close()
+        time.sleep(minutes * 60)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # 建表/补列失败也不该让整个服务起不来：先把端口占住，接口再报错才可诊断
@@ -51,6 +84,7 @@ async def lifespan(_: FastAPI):
         print(f"[startup] init_db failed: {exc}")
     if get_settings().sync_interval_hours > 0:
         threading.Thread(target=_sync_loop, args=(20,), daemon=True, name="zhigeng-sync").start()
+    threading.Thread(target=_wechat_monitor_loop, daemon=True, name="zhigeng-wechat").start()
     yield
 
 
@@ -65,6 +99,7 @@ app.add_middleware(
 
 app.include_router(notices_router, prefix="/api/v1", tags=["notices"])
 app.include_router(sources_router, prefix="/api/v1", tags=["sources"])
+app.include_router(push_router, prefix="/api/v1", tags=["push"])
 app.include_router(system_router, prefix="/api/v1", tags=["system"])
 app.include_router(qa_router, prefix="/api/v1", tags=["qa"])
 app.include_router(calendar_router, prefix="/api/v1", tags=["calendar"])

@@ -82,6 +82,30 @@ def probe_url(url: str) -> dict:
             "samples": [],
         }
 
+    # 公众号图文不是列表页：直接读出这一篇的标题，让用户确认后再添加
+    from app.crawlers.wechat import WechatCrawler, is_wechat_article
+
+    if is_wechat_article(url):
+        try:
+            crawler = WechatCrawler()
+            crawler.configure(url)
+            article = crawler.fetch_article(url)
+            return {
+                "ok": True,
+                "name": article.title or "微信公众号文章",
+                "reason": "识别到微信公众号文章，将作为单篇来源采集；公众号历史列表不支持公开抓取",
+                "sample_count": 1,
+                "samples": [article.title] if article.title else [],
+            }
+        except Exception as exc:
+            return {
+                "ok": False,
+                "name": "微信公众号文章",
+                "reason": f"公众号文章读取失败：{str(exc)[:120]}",
+                "sample_count": 0,
+                "samples": [],
+            }
+
     settings = get_settings()
     try:
         from app.services.http_util import get as http_get

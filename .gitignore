@@ -10,3 +10,5 @@ dist/
 backend/.env
 backend/static/
 .wbapp_*.genie
+__pycache__/
+*.pyc

@@ -52,6 +52,10 @@ export interface SourceItem {
   enabled: boolean
   /** 用户自行添加的来源 */
   is_custom?: boolean
+  /** 公众号账号源：后台定时复查新推文 */
+  monitor?: boolean
+  /** 公众号订阅的关键词 */
+  keywords?: string[]
 }
 
 /** 联网搜索到的候选网站 */
@@ -75,6 +79,58 @@ export interface SourceCreatePayload {
   name: string
   url: string
   content_types?: string
+  /** 公众号订阅模式：只传名称和关键词，不传文章链接 */
+  account_name?: string
+  keywords?: string[]
+  monitor?: boolean
+  /** 公众号已通过存在性校验 */
+  verified?: boolean
+}
+
+/** 公开检索到的公众号文章候选 */
+export interface WechatArticleCandidate {
+  url: string
+  title: string
+  published_at: string
+  account: string
+  matched: string
+  known: boolean
+}
+
+export interface WechatDiscoverResult {
+  account: string
+  keywords: string[]
+  ok: boolean
+  reason: string
+  articles: WechatArticleCandidate[]
+}
+
+/** 公众号输入框推荐 */
+export interface WechatAccountSuggestion {
+  name: string
+  verified: boolean
+  subscribed: boolean
+}
+
+/** 公众号存在性校验 */
+export interface WechatAccountCheckResult {
+  name: string
+  exists: boolean
+  matched: string
+  source: string
+  reason: string
+}
+
+/** 站内推送：公众号发现新推文时生成 */
+export interface PushEventItem {
+  id: number
+  notice_id: number | null
+  source_id: number | null
+  title: string
+  category: string
+  message: string
+  created_at: string
+  is_read: boolean
 }
 
 /** 通知列表响应结构 */

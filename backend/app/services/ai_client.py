@@ -101,6 +101,13 @@ _STAT_CUE = re.compile(
     r"截至[^。！？]{0,14}?(累计|共计|共有|已达|达到|完成|服务|开展|覆盖|参与|余人|余场)"
 )
 _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+# 一个句子里可能出现的多个日期：用于「报名时间：A——B」取区间末端 B
+_DATE_TOKEN = re.compile(r"20\d{2}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}\s*日?")
+_RANGE_CUE = re.compile(r"——|—|～|~|\s至\s|\s到\s|--")
+# 摘要优先选有通知实义的句子，跳过公众号/校园宣传页的校训、理念短文
+_SUMMARY_CUE = re.compile(
+    r"报名|招聘|公告|通知|开展|组织|申报|评选|公示|截止|录取|招录|考试|讲座|活动|遴选|选拔"
+)
 _CATEGORY_RULES = [
     ("公示", re.compile(r"公示|拟获奖|拟推荐|名单公示|异议")),
     # 「XX项目采购公告」是招投标，哪怕标题里带着「创新创业学院」——
@@ -149,9 +156,28 @@ def _sentences(body: str) -> list[str]:
     return [p.strip() for p in parts if p and p.strip()]
 
 
+def _deadline_date_in(text: str) -> str | None:
+    """截止句写了日期区间时取末端，否则取第一个日期。
+
+    公众号常把「报名时间：」和「2026年12月1日——12月5日」拆成两行，
+    且开始日不等于截止日；直接 parse_cn_date 会把开始日当成截止。
+    """
+    tokens = [m.group(0) for m in _DATE_TOKEN.finditer(text)]
+    if not tokens:
+        return None
+    if len(tokens) >= 2 and _RANGE_CUE.search(text):
+        return parse_cn_date(tokens[-1])
+    return parse_cn_date(tokens[0])
+
+
 def _first_group(pattern: re.Pattern[str], text: str) -> str | None:
     m = pattern.search(text)
-    return m.group(1).strip() if m else None
+    if not m:
+        return None
+    # 有的规则只写了整体匹配（如「国家级|省级|…」），没有捕获组；
+    # 此时取 group(0)，避免 group(1) 抛 IndexError 中断整轮同步或分类纠正。
+    value = m.group(1) if m.lastindex else m.group(0)
+    return value.strip() if value else None
 
 
 def _sentence_with(sentences: list[str], cue: re.Pattern[str], limit: int = 80) -> str | None:
@@ -402,20 +428,27 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
             parsed.deadline_date = period_end
             parsed.evidence["deadline_date"] = str(parsed.extra.get("公示期", ""))
 
-    # summary：取第一句有实质内容的句子（跳过导航/来源/短语），限 100 字
+    # summary：优先取带通知实义的句子，其次取第一句有内容的句子，限 100 字
     skip_prefix = ("来源", "文：", "来稿", "发布时间", "审核", "通知公告")
-    for s in sentences:
-        if len(s) < 8 or s.startswith(skip_prefix):
-            continue
-        if parse_cn_date(s) and len(s) < 25:
-            continue
-        parsed.summary = (s[:MAX_SUMMARY] + "…") if len(s) > MAX_SUMMARY else s
-        break
+    candidates = [
+        s for s in sentences
+        if len(s) >= 8
+        and not s.startswith(skip_prefix)
+        and not (parse_cn_date(s) and len(s) < 25)
+    ]
+    for s in candidates:
+        if _SUMMARY_CUE.search(s):
+            parsed.summary = (s[:MAX_SUMMARY] + "…") if len(s) > MAX_SUMMARY else s
+            break
+    if not parsed.summary and candidates:
+        parsed.summary = (
+            (candidates[0][:MAX_SUMMARY] + "…") if len(candidates[0]) > MAX_SUMMARY else candidates[0]
+        )
     if not parsed.summary:
         parsed.summary = (title[:MAX_SUMMARY] + "…") if len(title) > MAX_SUMMARY else title
 
     # deadline：只在含截止提示的句子里找日期，且与发布日期区分
-    for s in sentences:
+    for idx, s in enumerate(sentences):
         if "发布时间" in s:
             continue
         if not _DEADLINE_CUE.search(s):
@@ -423,15 +456,23 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         # 「截至…累计/共有/服务…」是活动回顾的统计口径，不是截止日期
         if _STAT_CUE.search(s):
             continue
-        d = parse_cn_date(s)
+        # 公众号排版常把「报名时间：」和下一行日期拆开，合并后再取
+        d = _deadline_date_in(s)
+        if not d and idx + 1 < len(sentences):
+            nxt = sentences[idx + 1]
+            if _DATE_TOKEN.match(nxt) or s.rstrip().endswith(("：", ":")):
+                s = f"{s}{nxt}"
+                d = _deadline_date_in(s)
         if not d:
             continue
         if published_at and d == published_at and "发布" in s:
             continue
         parsed.deadline_date = d
-        tm = _TIME.search(s)
-        if tm:
-            parsed.deadline_time = f"{int(tm.group(1)):02d}:{tm.group(2)}"
+        times = _TIME.findall(s)
+        if times:
+            # 日期取区间末端，时间也要跟着取末端，避免 9:00——17:00 只报 9:00
+            hh, mm = times[-1]
+            parsed.deadline_time = f"{int(hh):02d}:{mm}"
         parsed.evidence["deadline_date"] = s
         break
 

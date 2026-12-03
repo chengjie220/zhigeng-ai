@@ -13,10 +13,13 @@ def run() -> None:
     try:
         results = sync_all(db)
         for item in results:
-            status = "OK" if not item["error"] else f"FAILED({item['error'][:60]})"
+            status = "OK" if not item.get("error") else f"FAILED({item['error'][:60]})"
+            found = item.get("found", item.get("changed", item.get("fixed", 0)))
+            added = item.get("added", 0)
+            updated = item.get("updated", 0)
             print(
-                f"[sync] {item['source']}: found={item['found']} "
-                f"added={item['added']} updated={item.get('updated', 0)} {status}"
+                f"[sync] {item['source']}: found={found} "
+                f"added={added} updated={updated} {status}"
             )
     finally:
         db.close()

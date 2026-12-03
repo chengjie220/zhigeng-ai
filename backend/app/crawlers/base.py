@@ -27,6 +27,8 @@ class ArticleContent:
     body_text: str
     published_at: str | None
     attachments: list[dict[str, str]] = field(default_factory=list)
+    """公众号名；只有公众号适配器会填，其他来源留空。"""
+    account: str = ""
 
 
 REGISTRY: dict[str, type["BaseCrawler"]] = {}

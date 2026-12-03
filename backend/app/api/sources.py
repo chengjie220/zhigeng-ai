@@ -4,10 +4,31 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 from urllib.parse import urlparse
 
+from app.crawlers.wechat import is_wechat_article
+from app.crawlers.wechat_account import (
+    account_name_from,
+    account_url,
+    load_accounts,
+    save_accounts,
+)
 from app.database import get_db
 from app.models import Source
-from app.schemas import SourceCreateRequest, SourceItem, SourceProbeResult, SourceSearchResult
+from app.schemas import (
+    SourceCreateRequest,
+    SourceItem,
+    SourceProbeResult,
+    SourceSearchResult,
+    WechatAccountCheckResult,
+    WechatAccountSuggestion,
+    WechatArticleCandidate,
+    WechatDiscoverResult,
+)
 from app.services.source_discovery import probe_url, search_sites
+from app.services.wechat_discovery import (
+    discover_articles,
+    suggest_accounts,
+    verify_account,
+)
 
 router = APIRouter()
 
@@ -21,6 +42,12 @@ def _to_item(s: Source) -> SourceItem:
         last_synced_at=s.last_synced_at.strftime("%Y-%m-%d %H:%M") if s.last_synced_at else None,
         enabled=s.enabled,
         is_custom=bool(s.is_custom),
+        monitor=bool(s.monitor),
+        keywords=(
+            load_accounts().get(account_name_from(s.url), {}).get("keywords", [])
+            if s.parser_key == "wechat_account"
+            else []
+        ),
     )
 
 
@@ -44,10 +71,94 @@ def probe_source(url: str):
     return SourceProbeResult(**probe_url(url))
 
 
+@router.get("/sources/wechat/suggest", response_model=list[WechatAccountSuggestion])
+def suggest_wechat_accounts(q: str = "", db: Session = Depends(get_db)):
+    """公众号输入框候选，空查询返回全部推荐。"""
+    subscribed = [
+        account_name_from(s.url)
+        for s in db.execute(
+            select(Source).where(Source.parser_key == "wechat_account")
+        ).scalars().all()
+    ]
+    return [WechatAccountSuggestion(**item) for item in suggest_accounts(q, subscribed)]
+
+
+@router.get("/sources/wechat/check", response_model=WechatAccountCheckResult)
+def check_wechat_account(name: str):
+    """添加前确认公众号是否存在，避免订阅拼错或不存在的名字。"""
+    return WechatAccountCheckResult(**verify_account(name))
+
+
+@router.get("/sources/wechat/discover", response_model=WechatDiscoverResult)
+def discover_wechat_account(name: str, keywords: str = ""):
+    """按公众号名 + 关键词公开检索文章（只读，不写数据库）。"""
+    account = (name or "").strip()
+    if not account:
+        raise HTTPException(status_code=400, detail="请填写公众号名称")
+    words = [k.strip() for k in keywords.replace("，", ",").split(",") if k.strip()]
+    try:
+        articles = discover_articles(account, words)
+    except Exception as exc:  # noqa: BLE001
+        return WechatDiscoverResult(
+            account=account,
+            keywords=words,
+            ok=False,
+            reason=f"检索失败：{exc}"[:200],
+        )
+    return WechatDiscoverResult(
+        account=account,
+        keywords=words,
+        ok=True,
+        reason=(
+            f"公开检索到 {len(articles)} 篇匹配文章。微信不开放历史列表，"
+            "后台会定时复查新收录的推文。"
+        ),
+        articles=[WechatArticleCandidate(**a) for a in articles],
+    )
+
+
 @router.post("/sources", response_model=SourceItem, status_code=201)
 def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)):
-    """添加一个自定义信息源；使用通用适配器，下一次同步生效。"""
+    """添加信息源：普通网站按网址，公众号按名称 + 关键词订阅。"""
     name, url = payload.name.strip(), payload.url.strip()
+    account = (payload.account_name or "").strip() or account_name_from(url)
+
+    if account:
+        # 公众号订阅模式：不用填单篇文章链接，但必须先确认账号存在
+        if not payload.verified:
+            checked = verify_account(account)
+            if not checked["exists"]:
+                raise HTTPException(
+                    status_code=400,
+                    detail=checked["reason"] or "未核实到这个公众号",
+                )
+        name = name or account
+        keywords = [k.strip() for k in payload.keywords if k and k.strip()]
+        account_link = account_url(account)
+        existing = db.execute(
+            select(Source).where(Source.url == account_link)
+        ).scalar_one_or_none()
+        if existing:
+            raise HTTPException(status_code=409, detail="该公众号已在信息源列表中")
+        accounts = load_accounts()
+        entry = accounts.setdefault(account, {"articles": [], "keywords": []})
+        entry["keywords"] = keywords
+        accounts[account] = entry
+        save_accounts(accounts)
+        source = Source(
+            name=name[:128],
+            url=account_link[:512],
+            parser_key="wechat_account",
+            content_types=(payload.content_types or "公众号 · 定时复查新推文")[:128],
+            enabled=True,
+            is_custom=True,
+            monitor=payload.monitor,
+        )
+        db.add(source)
+        db.commit()
+        db.refresh(source)
+        return _to_item(source)
+
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or not parsed.netloc:
         raise HTTPException(status_code=400, detail="网址必须以 http:// 或 https:// 开头")
@@ -58,13 +169,18 @@ def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)):
     if existing:
         raise HTTPException(status_code=409, detail="该网址已在信息源列表中")
 
+    # 公众号图文链接走单篇适配器，不能当列表页用通用抓取
+    wechat_article = is_wechat_article(url)
+    parser_key = "wechat" if wechat_article else "generic"
+    default_content_types = "微信公众号文章" if wechat_article else "自定义来源"
     source = Source(
         name=name[:128],
         url=url[:512],
-        parser_key="generic",
-        content_types=(payload.content_types or "自定义来源")[:128],
+        parser_key=parser_key,
+        content_types=(payload.content_types or default_content_types)[:128],
         enabled=True,
         is_custom=True,
+        monitor=payload.monitor,
     )
     db.add(source)
     db.commit()

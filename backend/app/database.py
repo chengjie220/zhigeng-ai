@@ -38,7 +38,7 @@ def _ensure_columns() -> None:
     tables = set(inspector.get_table_names())
     wanted = {
         "notices": {"extra_json": "TEXT"},
-        "sources": {"is_custom": "INTEGER DEFAULT 0"},
+        "sources": {"is_custom": "INTEGER DEFAULT 0", "monitor": "INTEGER DEFAULT 1"},
     }
     with engine.begin() as conn:
         for table, columns in wanted.items():
