@@ -41,6 +41,19 @@ def test_讲座优先于就业指导():
     assert classify_category("就业指导讲座通知") == "讲座"
 
 
+def test_科创只是账号名时不判成创新创业():
+    """公众号叫「cdu学长科创工作室」，每条标题都带「科创」，不能整号归到创新创业。"""
+    assert classify_category("【CDU学长科创工作室】科创室2025年招新通知") == "活动"
+    assert classify_category("薪火相传十一载！计算机学院学长科创工作室换届大会圆满举行") == "活动"
+    assert classify_category("科创室算法方向招新｜从零开始，学会用算法解决问题") == "活动"
+
+
+def test_真正的双创事务仍归创新创业():
+    """收紧的是「科创」二字，不是双创业务本身。"""
+    assert classify_category("关于开展2026年大学生创新创业训练计划项目申报的通知") == "创新创业"
+    assert classify_category("关于2026年科创项目结题验收的通知") == "创新创业"
+
+
 def test_无信号时落到其他通知():
     assert classify_category("关于校内路灯检修的说明", "近期将分段检修。") == "其他通知"
 
