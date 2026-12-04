@@ -74,3 +74,48 @@ describe('NoticeCard', () => {
     expect(wrapper.findComponent(RouterLinkStub).props('to')).toBe('/notice/1')
   })
 })
+
+describe('NoticeCard 搜索命中高亮', () => {
+  it('摘要里命中就在摘要高亮，不再重复显示正文片段', () => {
+    const wrapper = mount(NoticeCard, {
+      props: {
+        notice: makeNotice({ match_snippet: '创新创业大赛报名截止 12 月 10 日' }),
+        favorited: false,
+        keyword: '创新创业',
+      },
+      global: { stubs },
+    })
+    // 摘要本身含「创新创业」，命中后应被 mark 包住
+    expect(wrapper.find('.card-summary mark').exists()).toBe(true)
+    // 摘要已命中，片段块不出现，避免同一句话占两处
+    expect(wrapper.find('.card-snippet').exists()).toBe(false)
+  })
+
+  it('词只在正文出现时，显示「正文命中」片段并高亮', () => {
+    const wrapper = mount(NoticeCard, {
+      props: {
+        notice: makeNotice({ match_snippet: '根据“保研”工作安排，现将名单公示如下。' }),
+        favorited: false,
+        keyword: '保研',
+      },
+      global: { stubs },
+    })
+    expect(wrapper.find('.card-summary mark').exists()).toBe(false)
+    const snippet = wrapper.find('.card-snippet')
+    expect(snippet.exists()).toBe(true)
+    expect(snippet.find('mark').text()).toBe('保研')
+    expect(snippet.text()).toContain('正文命中')
+  })
+
+  it('没有搜索词时不显示片段', () => {
+    const wrapper = mount(NoticeCard, {
+      props: {
+        notice: makeNotice({ match_snippet: '随便一段正文' }),
+        favorited: false,
+      },
+      global: { stubs },
+    })
+    expect(wrapper.find('.card-snippet').exists()).toBe(false)
+    expect(wrapper.find('.card-summary mark').exists()).toBe(false)
+  })
+})

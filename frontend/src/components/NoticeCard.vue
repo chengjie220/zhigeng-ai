@@ -15,17 +15,26 @@ const emit = defineEmits<{
   toggleFavorite: [id: number]
 }>()
 
+/** AI 未完成时的摘要占位 */
+const summaryText = computed(() => {
+  if (props.notice.ai_status === 'pending') return '信息整理中，AI 正在解析这条通知…'
+  if (props.notice.ai_status === 'failed') return 'AI 解析失败，可点击「查看详情」查看原文信息。'
+  return props.notice.summary
+})
+
+/** 当前搜索词数组（去空、去重） */
+const searchTerms = computed(() => {
+  const raw = (props.keyword || '').trim()
+  if (!raw) return []
+  return [...new Set(raw.split(/[\s\u3000,，、+]+/).map((t) => t.trim()).filter(Boolean))]
+})
+
 /**
- * 把正文片段按关键词切成 [{ text, hit }]，模板里用 span 包高亮。
+ * 把文本按关键词切成 [{ text, hit }]，模板里用 span 包高亮。
  * 不走 v-html——正文来自外部页面，拼 HTML 会有注入风险。
  */
-const snippetParts = computed(() => {
-  const raw = (props.notice.match_snippet || '').trim()
+function splitHighlight(raw: string, terms: string[]): Array<{ text: string; hit: boolean }> {
   if (!raw) return []
-  const terms = (props.keyword || '')
-    .split(/[\s\u3000,，、+]+/)
-    .map((t) => t.trim())
-    .filter(Boolean)
   if (!terms.length) return [{ text: raw, hit: false }]
 
   // 按所有词的出现位置切成区间，避免长短词互相覆盖
@@ -60,13 +69,21 @@ const snippetParts = computed(() => {
   }
   if (cursor < raw.length) parts.push({ text: raw.slice(cursor), hit: false })
   return parts
-})
+}
 
-/** AI 未完成时的摘要占位 */
-const summaryText = computed(() => {
-  if (props.notice.ai_status === 'pending') return '信息整理中，AI 正在解析这条通知…'
-  if (props.notice.ai_status === 'failed') return 'AI 解析失败，可点击「查看详情」查看原文信息。'
-  return props.notice.summary
+/** 摘要行：命中就在摘要里高亮，比另起一段片段更省地方 */
+const summaryParts = computed(() => splitHighlight(summaryText.value, searchTerms.value))
+
+/**
+ * 正文片段只在「摘要没命中、词只出现在正文」时显示。
+ * 否则摘要和片段是同一句话，重复占位。
+ */
+const snippetParts = computed(() => {
+  const raw = (props.notice.match_snippet || '').trim()
+  const terms = searchTerms.value
+  if (!raw || !terms.length) return []  // 片段只服务于搜索，平时不占地方
+  if (summaryParts.value.some((p) => p.hit)) return []
+  return splitHighlight(raw, terms)
 })
 
 const aiTag = computed(() => {
@@ -90,7 +107,12 @@ const aiTag = computed(() => {
       {{ notice.title }}
     </router-link>
 
-    <p class="card-summary">{{ summaryText }}</p>
+    <p class="card-summary">
+      <template v-for="(part, i) in summaryParts" :key="i">
+        <mark v-if="part.hit">{{ part.text }}</mark>
+        <template v-else>{{ part.text }}</template>
+      </template>
+    </p>
 
     <p v-if="snippetParts.length" class="card-snippet">
       <span class="snippet-label">正文命中</span>
@@ -188,6 +210,7 @@ const aiTag = computed(() => {
   font-size: 11px;
   white-space: nowrap;
 }
+.card-summary mark,
 .card-snippet mark {
   background: #fff2c2;
   color: inherit;
