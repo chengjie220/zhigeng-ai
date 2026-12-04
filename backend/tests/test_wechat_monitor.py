@@ -178,6 +178,37 @@ def test_resolve_rejects_non_wechat_url(client):
     assert bad["reason"]
 
 
+def test_seed_article_saved_when_adding_by_link(client):
+    """粘贴链接添加时，这篇推文要跟着入库，否则订阅后是空卡片。"""
+    seed = "https://mp.weixin.qq.com/s/seed-demo"
+    resp = client.post(
+        "/api/v1/sources",
+        json={
+            "name": "",
+            "url": "",
+            "account_name": "成都大学",
+            "verified": True,
+            "seed_url": seed,
+        },
+    )
+    assert resp.status_code == 201, resp.text
+    saved = wa.load_accounts()
+    assert seed in saved["成都大学"]["articles"]
+
+
+def test_push_skips_old_articles():
+    """去年的旧文照样入库，但不能算成新推文。"""
+    from datetime import date, timedelta
+
+    from app.services.monitor import _is_recent
+
+    assert _is_recent("2025-09-10", 14) is False
+    assert _is_recent((date.today() - timedelta(days=3)).isoformat(), 14) is True
+    assert _is_recent((date.today() - timedelta(days=60)).isoformat(), 14) is False
+    # 没有日期时按新文处理
+    assert _is_recent(None, 14) is True
+
+
 def test_live_search_feeds_catalog(client, monkeypatch):
     """实时检索到的公众号应排在前面，并写入目录供下次直接使用。"""
 

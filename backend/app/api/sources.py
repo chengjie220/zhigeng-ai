@@ -154,6 +154,12 @@ def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)):
         accounts = load_accounts()
         entry = accounts.setdefault(account, {"articles": [], "keywords": []})
         entry["keywords"] = keywords
+        # 粘贴链接添加时，把这篇推文作为该号的第一篇文章，订阅后立刻有内容
+        seed = (payload.seed_url or "").strip()
+        if seed and is_wechat_article(seed):
+            entry["articles"] = [seed] + [
+                u for u in entry.get("articles", []) if u != seed
+            ]
         accounts[account] = entry
         save_accounts(accounts)
         # 订阅成功的号写进目录，后续输入框直接作为候选出现
@@ -202,3 +208,15 @@ def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(source)
     return _to_item(source)
+
+
+@router.post("/sources/{source_id}/sync")
+def sync_single_source(source_id: int, db: Session = Depends(get_db)):
+    """立即同步单个信息源：刚添加的公众号不用等下一轮定时任务。"""
+    source = db.get(Source, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="信息源不存在")
+    # 延迟导入，避免 API 与同步编排互相引用
+    from app.services.sync import sync_source
+
+    return sync_source(db, source)

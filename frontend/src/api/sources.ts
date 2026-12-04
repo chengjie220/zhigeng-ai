@@ -117,3 +117,12 @@ export async function createSource(payload: SourceCreatePayload): Promise<Source
   }
   return (await request.post('/sources', payload)) as SourceItem
 }
+
+/** 立即同步单个信息源（添加公众号后马上拉一次，不用等定时任务） */
+export async function syncSource(id: number): Promise<{ added: number; found: number }> {
+  if (USE_MOCK) return delay({ added: 0, found: 0 }, 300)
+  return (await request.post(`/sources/${id}/sync`, {}, { timeout: 60000 })) as {
+    added: number
+    found: number
+  }
+}

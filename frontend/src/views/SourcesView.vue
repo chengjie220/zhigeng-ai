@@ -10,6 +10,7 @@ import {
   resolveWechatArticle,
   searchSourceSites,
   suggestWechatAccounts,
+  syncSource,
 } from '@/api/sources'
 import { checkWechatNow } from '@/api/push'
 import type {
@@ -50,6 +51,9 @@ const accountSuggestions = ref<WechatAccountSuggestion[]>([])
 const accountCheck = ref<WechatAccountCheckResult | null>(null)
 const checkingAccount = ref(false)
 const liveSearching = ref(false)
+/** 粘贴链接识别出来的那篇文章：跟着订阅一起入库 */
+const seedUrl = ref('')
+const seedAccount = ref('')
 const WECHAT_KEYWORDS = ['竞赛', '公示', '考试', '招聘', '活动', '讲座']
 const accountLink = computed(() => `wechat-account://${accountName.value.trim()}`)
 const checkingNow = ref(false)
@@ -169,6 +173,8 @@ async function onAccountInput(value: string) {
     if (accountName.value.trim() !== text) return
     if (result.ok && result.account) {
       accountName.value = result.account
+      seedUrl.value = text
+      seedAccount.value = result.account
       accountCheck.value = {
         name: result.account,
         exists: true,
@@ -256,6 +262,8 @@ function openAdd() {
   accountKeywords.value = ['竞赛', '公示']
   customKeyword.value = ''
   accountCheck.value = null
+  seedUrl.value = ''
+  seedAccount.value = ''
   void loadAccountSuggestions()
 }
 
@@ -319,6 +327,10 @@ async function submitAdd() {
   submitting.value = true
   try {
     const keywords = isAccount ? effectiveKeywords() : []
+    const seed =
+      isAccount && seedAccount.value && seedAccount.value === accountName.value.trim()
+        ? seedUrl.value
+        : ''
     const created = await createSource({
       name: isAccount ? accountName.value.trim() : formName.value.trim(),
       url: isAccount ? accountLink.value : formUrl.value.trim(),
@@ -327,12 +339,19 @@ async function submitAdd() {
       keywords,
       monitor: true,
       verified: isAccount,
+      seed_url: seed,
     })
     sources.value = [...sources.value, created]
     subscribedMap.value = { ...subscribedMap.value, [created.id]: true }
     dialogVisible.value = false
-    ElMessage.success(isAccount ? '已订阅公众号' : '已添加信息源')
-    if (isAccount) void loadAccountSuggestions()
+    ElMessage.success(isAccount ? '已订阅并开始监控，正在同步文章' : '已添加信息源')
+    if (isAccount) {
+      void loadAccountSuggestions()
+      // 后台立刻拉一次，不用等 5 分钟一轮的定时复查
+      void syncSource(created.id)
+        .then(() => load())
+        .catch(() => undefined)
+    }
   } catch (e) {
     const message = e instanceof Error ? e.message : '添加失败，请稍后重试'
     ElMessage.error(message)

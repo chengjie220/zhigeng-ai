@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import base64
 import binascii
+import os
 import re
 import xml.etree.ElementTree as ET
 from collections.abc import Iterable
+from datetime import date, timedelta
 from urllib.parse import parse_qs, quote, unquote, urlparse
 
 import httpx
@@ -292,6 +294,24 @@ def refresh_account(name: str, keywords: list[str]) -> tuple[list[str], list[dic
     effective = [k.strip() for k in (keywords or entry.get("keywords") or []) if k.strip()]
     entry["keywords"] = effective
     found = discover_articles(name, effective)
+    # 只收最近的文章：公众号历史旧文会被检索出来，全量入库会让信息流像是"去年的"
+    try:
+        max_age = max(1, int(os.getenv("WECHAT_MAX_AGE_DAYS", "180")))
+    except ValueError:
+        max_age = 180
+    cutoff = date.today() - timedelta(days=max_age)
+    fresh: list[dict] = []
+    for item in found:
+        published = (item.get("published_at") or "")[:10]
+        try:
+            if published and date.fromisoformat(published) < cutoff:
+                continue
+        except ValueError:
+            pass
+        fresh.append(item)
+    # 新的排前面，避免旧文占满推送额度
+    fresh.sort(key=lambda a: a.get("published_at") or "", reverse=True)
+    found = fresh
     known = set(entry.get("articles", []))
     added: list[str] = []
     for item in found:

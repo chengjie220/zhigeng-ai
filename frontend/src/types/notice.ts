@@ -85,6 +85,8 @@ export interface SourceCreatePayload {
   monitor?: boolean
   /** 公众号已通过存在性校验 */
   verified?: boolean
+  /** 粘贴的那篇推文，作为该号第一篇文章入库 */
+  seed_url?: string
 }
 
 /** 公开检索到的公众号文章候选 */

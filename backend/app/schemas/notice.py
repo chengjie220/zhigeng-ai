@@ -77,6 +77,8 @@ class SourceCreateRequest(BaseModel):
     monitor: bool = True
     # 前端已通过 /sources/wechat/check 核实公众号存在
     verified: bool = False
+    # 用户粘贴的那篇推文：作为这个号的第一篇文章入库，避免订阅后一片空白
+    seed_url: str = ""
 
 
 class WechatArticleCandidate(BaseModel):
@@ -140,4 +142,5 @@ class PushEventItem(BaseModel):
 class PushCheckResult(BaseModel):
     checked: int
     new: int
+    skipped: int = 0
     sources: list[str] = []

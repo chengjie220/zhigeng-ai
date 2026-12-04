@@ -24,11 +24,12 @@ export function getDeadlineStatus(dateStr: string | null): DeadlineStatus {
   return 'upcoming'
 }
 
-/** 格式化日期为「M月D日」 */
+/** 格式化日期为「M月D日」；不是今年的日期补上年份，避免把去年旧文看成今年 */
 export function formatDate(dateStr: string | null): string {
   if (!dateStr) return '待核实'
-  const [, m, d] = dateStr.split('-').map(Number)
-  return `${m}月${d}日`
+  const [y, m, d] = dateStr.split('-').map(Number)
+  if (!y || !m || !d || Number.isNaN(y * m * d)) return dateStr
+  return y === new Date().getFullYear() ? `${m}月${d}日` : `${y}年${m}月${d}日`
 }
 
 /** 格式化日期为完整年月日 */

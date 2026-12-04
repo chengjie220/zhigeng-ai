@@ -60,6 +60,11 @@ describe('日期格式化', () => {
     expect(formatDateFull('2026-12-05')).toBe('2026年12月5日')
   })
 
+  it('不是今年的日期要带年份，避免把旧文看成今年', () => {
+    const lastYear = new Date().getFullYear() - 1
+    expect(formatDate(`${lastYear}-09-10`)).toBe(`${lastYear}年9月10日`)
+  })
+
   it('空日期统一显示「待核实」', () => {
     expect(formatDate(null)).toBe('待核实')
     expect(formatDateFull(null)).toBe('待核实')
