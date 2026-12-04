@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   SOURCE_PREFS_EVENT,
+  addSourceToSubscription,
   getSelectedSourceIds,
   hasNoSubscription,
   isSourceSubscribed,
+  repairNewSources,
   setSelectedSourceIds,
   subscribedSourceFilter,
   toggleSourceId,
@@ -69,5 +71,34 @@ describe('信息源订阅（localStorage）', () => {
     setSelectedSourceIds([5])
     expect(handler).toHaveBeenCalledTimes(1)
     window.removeEventListener(SOURCE_PREFS_EVENT, handler)
+  })
+
+  it('新加的信息源会并入已存的订阅清单，首页才不会把它过滤掉', () => {
+    setSelectedSourceIds([1, 2])
+    addSourceToSubscription(9)
+    expect(getSelectedSourceIds()).toEqual([1, 2, 9])
+    // 已在清单里不重复加
+    addSourceToSubscription(9)
+    expect(getSelectedSourceIds()).toEqual([1, 2, 9])
+    // 从未设置过＝全部来源，不需要动 localStorage
+    localStorage.clear()
+    addSourceToSubscription(9)
+    expect(getSelectedSourceIds()).toBeNull()
+  })
+
+  it('老版本订阅清单会自动补上此后新增的来源，且不误解已取消的来源', () => {
+    setSelectedSourceIds([1, 6])
+    repairNewSources([1, 6, 9, 10])
+    expect(getSelectedSourceIds()).toEqual([1, 6, 9, 10])
+    // 用户随后取消订阅，再跑一次不会把它加回来
+    toggleSourceId(10)
+    repairNewSources([1, 6, 9, 10])
+    expect(getSelectedSourceIds()).toEqual([1, 6, 9])
+  })
+
+  it('显式取消全部订阅时不会被自动补订阅', () => {
+    setSelectedSourceIds([])
+    repairNewSources([1, 2, 3])
+    expect(getSelectedSourceIds()).toEqual([])
   })
 })

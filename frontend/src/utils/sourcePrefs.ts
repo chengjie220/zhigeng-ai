@@ -66,3 +66,43 @@ export function isSourceSubscribed(id: number): boolean {
   if (current === null) return true
   return current.includes(id)
 }
+
+/**
+ * 新加一个信息源后把它并入订阅。
+ * 存过订阅列表的用户，localStorage 里是一份显式 ID 清单，新来源不在清单里，
+ * 首页就会把它整站过滤掉——刚加完却「一条都看不到」正是这么来的。
+ * 没存过时本来就是「全部来源」，无需处理。
+ */
+export function addSourceToSubscription(id: number): void {
+  const current = getSelectedSourceIds()
+  if (current === null || current.includes(id)) return
+  setSelectedSourceIds([...current, id].sort((a, b) => a - b))
+}
+
+const REPAIR_KEY = 'zhigeng_source_repair'
+const REPAIR_VERSION = 'v1'
+
+/**
+ * 一次性补齐：老版本只能用「开关」订阅，新增来源不会进清单，于是新加的公号在首页整站消失。
+ * 判断依据是 ID 比清单里最大的还大——那必定是清单存下之后才出现的来源；
+ * 老来源即使被取消订阅，ID 也不会超过这个上界，不会被误解回来。
+ */
+export function repairNewSources(allIds: number[]): void {
+  try {
+    if (localStorage.getItem(REPAIR_KEY) === REPAIR_VERSION) return
+    const current = getSelectedSourceIds()
+    // 从未设置过＝全部来源；显式清空＝用户就要全部不订，这两种都不该动
+    if (current === null || current.length === 0) {
+      localStorage.setItem(REPAIR_KEY, REPAIR_VERSION)
+      return
+    }
+    const upper = Math.max(...current)
+    const newcomers = allIds.filter((id) => id > upper && !current.includes(id))
+    if (newcomers.length) {
+      setSelectedSourceIds([...current, ...newcomers].sort((a, b) => a - b))
+    }
+    localStorage.setItem(REPAIR_KEY, REPAIR_VERSION)
+  } catch {
+    /* 存储不可用时按未设置处理，首页会退回「全部来源」 */
+  }
+}

@@ -22,6 +22,7 @@ import {
   SOURCE_PREFS_EVENT,
   getSelectedSourceIds,
   hasNoSubscription,
+  repairNewSources,
   subscribedSourceFilter,
 } from '@/utils/sourcePrefs'
 import type { NoticeItem } from '@/types/notice'
@@ -93,12 +94,15 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
+    // 先拿来源列表：老版本的订阅清单里没有后来新增的来源，补进去再取通知，
+    // 否则刚添加的公众号会被整站过滤掉（首页看不到它的任何文章）
+    const sources = await getSources().catch(() => [])
+    repairNewSources(sources.map((s) => s.id))
     subscribedIds.value = getSelectedSourceIds()
     noSubscription.value = hasNoSubscription()
     // 首页只放已订阅来源的通知；未设置过订阅时保持「全部来源」
     const sourceFilter = subscribedSourceFilter()
-    const [sources, all, urgent] = await Promise.all([
-      getSources().catch(() => []),
+    const [all, urgent] = await Promise.all([
       noSubscription.value
         ? Promise.resolve({ items: [], total: 0, page: 1, page_size: 0 })
         : getNotices({ sort: 'published', page_size: 200, source_ids: sourceFilter }),

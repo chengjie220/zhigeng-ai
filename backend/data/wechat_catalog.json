@@ -77,6 +77,12 @@
       "source": "种子",
       "verified_at": "",
       "hits": 0
+    },
+    "成都大学计算机学院": {
+      "category": "已核实",
+      "source": "已核实",
+      "verified_at": "2026-12-04 09:43",
+      "hits": 2
     }
   }
 }

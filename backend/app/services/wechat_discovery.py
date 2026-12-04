@@ -2,9 +2,9 @@
 
 微信没有开放「公众号历史列表 / 新推文推送」接口，搜狗微信入口已失效，
 第三方 RSS 桥需要微信登录授权。因此这里做的是**公开检索**：
-  1. 用「公众号名 + 关键词」查 Bing RSS，拿到 mp.weixin.qq.com 图文链接；
+  1. 主通道用百度移动版按「公众号名（+ 关键词）」搜，Bing RSS 只作兜底；
   2. 逐篇抓取正文，用页面里的 #js_name 校验公众号名，避免串号；
-  3. 再用关键词过滤，结果写入公众号账号源的清单。
+  3. 再用关键词过滤（人物报道始终放行），结果写入公众号账号源的清单。
 
 这不是微信官方的实时订阅，只能发现已被搜索引擎公开收录的文章；
 后台定时复查时会重跑这一步，所以新文章被收录后会自动进入系统。
@@ -26,7 +26,12 @@ from app.crawlers.wechat import WechatCrawler, is_wechat_article
 from app.crawlers.wechat_account import load_accounts, save_accounts
 from app.services.deduplicate import normalize_url
 from app.services.wechat_catalog import load_catalog, upsert_account
-from app.services.wechat_live import live_blocked, remember_account, search_accounts
+from app.services.wechat_live import (
+    live_blocked,
+    remember_account,
+    search_accounts,
+    search_article_urls,
+)
 
 _UA = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
@@ -37,6 +42,20 @@ _QUERY_TEMPLATES = (
     '"{name}" {keyword} mp.weixin.qq.com/s',
     '"{name}" {keyword} 公众号',
 )
+# 用户关键词之外始终收的一类内容：人物报道（保研经验、优秀学生、校友故事）。
+# 订阅时勾的关键词多是「竞赛/公示」，若不额外放行，这个号的保研人物稿永远进不来。
+_PERSON_CUE = re.compile(
+    r"人物|专访|风采|榜样|标兵|先锋|优秀毕业生|保研|十佳大学生|优秀校友|成长故事|获得者"
+)
+
+
+def interest_hit(haystack: str, keywords: list[str]) -> str:
+    """命中用户关键词就返回该关键词；否则看是否属于始终收的人物报道。"""
+    for keyword in keywords:
+        if keyword in haystack:
+            return keyword
+    found = _PERSON_CUE.search(haystack or "")
+    return found.group(0) if found else ""
 
 # 输入框候选来自 backend/data/wechat_catalog.json：种子目录 + 实时检索/验证自动扩充，
 # 不再在代码里维护写死的推荐名单（见 app/services/wechat_catalog.py）。
@@ -113,11 +132,17 @@ def discover_articles(name: str, keywords: list[str], limit: int = 6) -> list[di
     entry = load_accounts().get(name, {})
     known_urls = {normalize_url(u) for u in entry.get("articles", [])}
 
+    urls: list[str] = []
+    # 主通道：百度移动版按账号名搜（Bing 已不索引公众号图文，只留作兜底）
+    try:
+        urls.extend(search_article_urls(name, keywords, limit=limit))
+    except Exception:  # noqa: BLE001 —— 检索失败按「没找到」处理
+        pass
+
     queries: list[str] = []
     for keyword in keywords or [""]:
         for template in _QUERY_TEMPLATES:
             queries.append(template.format(name=name, keyword=keyword).strip())
-    urls: list[str] = []
     for query in queries[:6]:
         if len(urls) >= limit * 2:
             break
@@ -142,7 +167,7 @@ def discover_articles(name: str, keywords: list[str], limit: int = 6) -> list[di
             if not account or (name not in account and account not in name):
                 continue
         haystack = f"{article.title}\n{article.body_text[:2000]}"
-        matched = next((k for k in keywords if k in haystack), "")
+        matched = interest_hit(haystack, keywords)
         if keywords and not matched:
             continue
         results.append(

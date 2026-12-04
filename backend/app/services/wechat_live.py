@@ -38,7 +38,7 @@ _TTL_EMPTY = 120.0  # 空结果的负缓存，避免被限流时反复打
 _MIN_GAP = 1.2  # 两次真实检索的最小间隔
 _BLOCK_COOLDOWN = 600.0  # 被百度安全验证拦截后的冷却时间
 
-_cache: dict[str, tuple[float, list[dict]]] = {}
+_cache: dict[str, tuple[float, list]] = {}
 _lock = threading.Lock()
 _last_call = [0.0]
 _blocked_until = [0.0]
@@ -149,6 +149,49 @@ def search_accounts(keyword: str, limit: int = 6) -> list[dict]:
 def remember_account(name: str) -> None:
     """用户主动验证/订阅成功时调用，把账号记进目录。"""
     upsert_account(name, source="已核实")
+
+
+def search_article_urls(
+    account: str, keywords: list[str] | None = None, limit: int = 8
+) -> list[str]:
+    """按账号名检索这个号的近期文章链接，交给调用方打开校验。
+
+    Bing/搜狗都不再索引公众号图文，账号订阅如果只走 Bing，就等于「订阅成功但永远没有新文章」，
+    所以这里复用能用的那条通道：百度移动版。关键词只用来扩展查询，不做过滤——
+    过滤放在调用方，那里能读到文章正文，判断更准。
+    """
+    name = (account or "").strip()
+    if len(name) < 2:
+        return []
+    key = f"articles::{name}"
+    now = time.time()
+    cached = _cache.get(key)
+    if cached and now - cached[0] < (_TTL_OK if cached[1] else _TTL_EMPTY):
+        return list(cached[1])[:limit]
+
+    urls: list[str] = []
+    if not _lock.acquire(timeout=10):
+        return []
+    try:
+        cached = _cache.get(key)
+        if cached and time.time() - cached[0] < (_TTL_OK if cached[1] else _TTL_EMPTY):
+            return list(cached[1])[:limit]
+        queries = [name] + [f"{name} {k}" for k in list(keywords or [])[:2]]
+        for query in queries:
+            if live_blocked():
+                break
+            gap = time.time() - _last_call[0]
+            if gap < _MIN_GAP:
+                time.sleep(_MIN_GAP - gap)
+            _last_call[0] = time.time()
+            urls.extend(_search_urls(query))
+            if len(urls) >= limit * 2:
+                break
+        urls = list(dict.fromkeys(urls))
+        _cache[key] = (time.time(), urls)
+    finally:
+        _lock.release()
+    return urls[:limit]
 
 
 def resolve_article(url: str) -> dict:

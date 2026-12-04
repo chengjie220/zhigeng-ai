@@ -49,3 +49,43 @@ def test_single_article_list(monkeypatch):
     assert len(entries) == 1
     assert entries[0].url == SHORT_URL
     assert entries[0].published_at == "2026-12-01"
+
+
+# ---------------- 账号订阅的文章发现 ----------------
+
+def test_人物报道不受订阅关键词限制():
+    """订阅时勾的是「竞赛/公示」，但人物稿必须收，否则这个号的保研专访永远进不来。"""
+    from app.services.wechat_discovery import interest_hit
+
+    assert interest_hit("计橙风采|黄月：认真对待当下，直博西电", ["竞赛", "公示"]) == "风采"
+    assert interest_hit("关于2026年新锐设计竞赛报名的通知", ["竞赛", "公示"]) == "竞赛"
+    assert interest_hit("关于校内路灯检修的说明", ["竞赛", "公示"]) == ""
+
+
+def test_账号同步收人物稿但挡掉无关文章(monkeypatch):
+    from app.services import wechat_discovery as wd
+
+    class FakeArticle:
+        def __init__(self, title: str) -> None:
+            self.title = title
+            self.account = "成都大学计算机学院"
+            self.published_at = "2026-12-01"
+            self.body_text = title
+
+    pages = {
+        "https://mp.weixin.qq.com/s/a": FakeArticle("计橙风采|黄月：认真对待当下，直博西电"),
+        "https://mp.weixin.qq.com/s/b": FakeArticle("关于校园共享单车服务商变更的温馨提示"),
+    }
+    monkeypatch.setattr(
+        wd, "search_article_urls", lambda name, keywords, limit=8: list(pages)
+    )
+    monkeypatch.setattr(wd, "_bing_rss", lambda query: "")
+    monkeypatch.setattr(
+        wd, "load_accounts", lambda: {"成都大学计算机学院": {"keywords": [], "articles": []}}
+    )
+    monkeypatch.setattr(wd.WechatCrawler, "fetch_article", lambda self, url: pages[url])
+
+    found = wd.discover_articles("成都大学计算机学院", ["竞赛", "公示"])
+
+    assert [item["title"] for item in found] == ["计橙风采|黄月：认真对待当下，直博西电"]
+    assert found[0]["matched"] == "风采"

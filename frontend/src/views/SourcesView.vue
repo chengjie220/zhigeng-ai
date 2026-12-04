@@ -20,7 +20,12 @@ import type {
   WechatAccountCheckResult,
   WechatAccountSuggestion,
 } from '@/types/notice'
-import { getSelectedSourceIds, isSourceSubscribed, toggleSourceId } from '@/utils/sourcePrefs'
+import {
+  addSourceToSubscription,
+  getSelectedSourceIds,
+  isSourceSubscribed,
+  toggleSourceId,
+} from '@/utils/sourcePrefs'
 
 const loading = ref(true)
 const error = ref('')
@@ -342,6 +347,8 @@ async function submitAdd() {
       seed_url: seed,
     })
     sources.value = [...sources.value, created]
+    // 存过订阅清单的用户要让新来源进清单，否则首页整站把它过滤掉
+    addSourceToSubscription(created.id)
     subscribedMap.value = { ...subscribedMap.value, [created.id]: true }
     dialogVisible.value = false
     ElMessage.success(isAccount ? '已订阅并开始监控，正在同步文章' : '已添加信息源')

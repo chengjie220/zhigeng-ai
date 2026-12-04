@@ -282,9 +282,12 @@ def person_name_in_title(title: str) -> str | None:
     title = (title or "").strip()
     for sep in _TITLE_SEPS:
         if sep in title:
-            tail = title.rsplit(sep, 1)[-1].strip(" 　：:，,。.！!？?、")
-            if _NAME_ONLY.match(tail):
-                return tail
+            tail = title.rsplit(sep, 1)[-1]
+            # 「计橙风采|黄月：认真对待当下」这种把姓名写在冒号前
+            for candidate in (tail, tail.split("：")[0].split(":")[0]):
+                candidate = candidate.strip(" 　：:，,。.！!？?、")
+                if _NAME_ONLY.match(candidate):
+                    return candidate
     head = re.sub(r"^【[^】]*】", "", title).split("：")[0].split(":")[0].strip()
     return head if _NAME_ONLY.match(head) else None
 
@@ -387,15 +390,16 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
         name = person_name_in_title(title)
         if name:
             extra["人物"] = name
-        where = _first_group(
-            re.compile(
-                r"(?:保研|推免|保送|考取|录取)(?:至|到|入|往)?\s*"
-                r"([\u4e00-\u9fa5A-Za-z]{2,12}(?:大学|学院|研究院|研究所))"
-            ),
-            text,
-        )
-        if where:
-            extra["去向"] = where
+        # 去向有两种写法：正文里「推免去向：西安电子科技大学」或「保研至浙江大学」
+        school = r"([\u4e00-\u9fa5A-Za-z]{2,14}(?:大学|学院|研究院|研究所))"
+        for pattern in (
+            re.compile(rf"(?:保研|推免|保送|考取|录取|直博)(?:至|到|入|往)?\s*{school}"),
+            re.compile(rf"(?:去向|目标院校|录取院校|升学单位)\s*[:：]\s*{school}"),
+        ):
+            where = _first_group(pattern, text)
+            if where:
+                extra["去向"] = where
+                break
         honor = _first_group(
             re.compile(
                 r"(国家奖学金|国家励志奖学金|校长奖学金|校级?奖学金|"
