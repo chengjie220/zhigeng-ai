@@ -2,14 +2,8 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
-import {
-  createSource,
-  deleteSource,
-  getSources,
-  probeSourceUrl,
-  searchSourceSites,
-} from '@/api/sources'
-import type { SourceItem, SourceProbeResult, SourceSearchResult } from '@/types/notice'
+import { createSource, deleteSource, getSources, probeSourceUrl } from '@/api/sources'
+import type { SourceItem, SourceProbeResult } from '@/types/notice'
 import {
   addSourceToSubscription,
   getSelectedSourceIds,
@@ -26,11 +20,6 @@ const subscribedMap = ref<Record<number, boolean>>({})
 
 /** 添加信息源弹窗 */
 const dialogVisible = ref(false)
-const activeTab = ref<'search' | 'url'>('search')
-const keyword = ref('')
-const searchResults = ref<SourceSearchResult[]>([])
-const searching = ref(false)
-const searched = ref(false)
 const urlInput = ref('')
 const probing = ref(false)
 const probeResult = ref<SourceProbeResult | null>(null)
@@ -103,36 +92,10 @@ async function onRemove(s: SourceItem) {
 
 function openAdd() {
   dialogVisible.value = true
-  activeTab.value = 'search'
-  keyword.value = ''
-  searchResults.value = []
-  searched.value = false
   urlInput.value = ''
   probeResult.value = null
   formName.value = ''
   formUrl.value = ''
-}
-
-async function runSearch() {
-  if (!keyword.value.trim()) return
-  searching.value = true
-  searched.value = true
-  try {
-    searchResults.value = await searchSourceSites(keyword.value)
-    if (!searchResults.value.length) ElMessage.info('没有搜到匹配站点，试试直接粘贴网址')
-  } catch {
-    searchResults.value = []
-    ElMessage.warning('联网搜索暂时不可用，可以直接粘贴网址添加')
-  } finally {
-    searching.value = false
-  }
-}
-
-function chooseResult(item: SourceSearchResult) {
-  formUrl.value = item.url
-  formName.value = item.title
-  urlInput.value = item.url
-  void runProbe(item.url)
 }
 
 async function runProbe(url = urlInput.value) {
@@ -210,7 +173,7 @@ onMounted(load)
     <EmptyState
       v-else-if="sources.length === 0"
       title="暂无信息源"
-      description="点击右上角「添加信息源」搜索或粘贴一个网站"
+      description="点击右上角「添加信息源」，粘贴校园网站的通知列表页地址"
     />
 
     <template v-else>
@@ -243,58 +206,23 @@ onMounted(load)
       </div>
     </template>
 
-    <el-dialog v-model="dialogVisible" title="添加信息源" width="720px" class="add-dialog">
-      <el-tabs v-model="activeTab">
-        <el-tab-pane label="关键词搜索" name="search">
-          <el-input
-            v-model="keyword"
-            placeholder="例如：成都大学 教务处 通知、奖学金公示、就业信息"
-            clearable
-            @keyup.enter="runSearch"
-          >
-            <template #append>
-              <el-button :loading="searching" @click="runSearch">搜索网站</el-button>
-            </template>
-          </el-input>
-
-          <div v-if="searching" class="result-list">
-            <el-skeleton v-for="i in 3" :key="i" :rows="2" animated class="result-skeleton" />
-          </div>
-          <div v-else-if="searched && !searchResults.length" class="dialog-empty">
-            没搜到可用的校园站点（搜索引擎常忽略 site: 限制，返回的多是百科和攻略，已被过滤）。
-            切换到「粘贴网址」直接添加更可靠；输入「成都大学」可直接选已收录的校内栏目。
-          </div>
-          <div v-else class="result-list">
-            <button
-              v-for="item in searchResults"
-              :key="item.url"
-              type="button"
-              class="result-item"
-              :class="{ selected: formUrl === item.url }"
-              @click="chooseResult(item)"
-            >
-              <span class="result-title">{{ item.title }}</span>
-              <span class="result-url">{{ item.domain }}</span>
-              <span class="result-snippet">{{ item.snippet }}</span>
-            </button>
-          </div>
-        </el-tab-pane>
-
-        <el-tab-pane label="粘贴网址" name="url">
-          <el-input v-model="urlInput" placeholder="https://example.edu.cn/index/tzgg.htm" clearable>
-            <template #append>
-              <el-button :loading="probing" @click="runProbe()">探测网址</el-button>
-            </template>
-          </el-input>
-          <div v-if="probeResult" class="probe-panel" :class="{ bad: !probeResult.ok }">
-            <strong>{{ probeResult.ok ? '可以采集' : '需要确认' }}</strong>
-            <p>{{ probeResult.reason }}</p>
-            <ul v-if="probeResult.samples.length">
-              <li v-for="(sample, i) in probeResult.samples" :key="i">{{ sample }}</li>
-            </ul>
-          </div>
-        </el-tab-pane>
-      </el-tabs>
+    <el-dialog v-model="dialogVisible" title="添加信息源" width="640px" class="add-dialog">
+      <p class="add-tip">
+        粘贴校园网站的通知列表页（例如 <code>https://www.cdu.edu.cn/tzgg.htm</code>），
+        先点「探测」确认能采到标题，再加进来。
+      </p>
+      <el-input v-model="urlInput" placeholder="https://example.edu.cn/index/tzgg.htm" clearable>
+        <template #append>
+          <el-button :loading="probing" @click="runProbe()">探测网址</el-button>
+        </template>
+      </el-input>
+      <div v-if="probeResult" class="probe-panel" :class="{ bad: !probeResult.ok }">
+        <strong>{{ probeResult.ok ? '可以采集' : '需要确认' }}</strong>
+        <p>{{ probeResult.reason }}</p>
+        <ul v-if="probeResult.samples.length">
+          <li v-for="(sample, i) in probeResult.samples" :key="i">{{ sample }}</li>
+        </ul>
+      </div>
 
       <div class="add-form">
         <div class="form-row">
@@ -417,51 +345,18 @@ onMounted(load)
   opacity: 1;
   background: #fdeeee;
 }
-.result-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 12px;
-  max-height: 240px;
-  overflow-y: auto;
-}
-.result-item {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  padding: 10px 12px;
-  border: 1px solid var(--zg-border);
-  border-radius: 8px;
-  background: #fff;
-  text-align: left;
-  cursor: pointer;
-  font: inherit;
-  color: var(--zg-text);
-}
-.result-item:hover,
-.result-item.selected {
-  border-color: var(--zg-primary);
-  background: var(--zg-primary-light);
-}
-.result-title {
-  font-size: 14px;
-  font-weight: 600;
-}
-.result-url {
-  font-size: 12px;
-  color: var(--zg-primary);
-}
-.result-snippet {
-  font-size: 12px;
-  color: var(--zg-text-secondary);
-  line-height: 1.5;
-}
-.dialog-empty {
-  padding: 20px;
-  text-align: center;
+.add-tip {
+  margin: 0 0 12px;
   color: var(--zg-text-secondary);
   font-size: 13px;
+  line-height: 1.7;
+}
+.add-tip code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: #f2f5f3;
+  font-size: 12px;
+  word-break: break-all;
 }
 .probe-panel {
   margin-top: 12px;
@@ -500,9 +395,6 @@ onMounted(load)
   flex: 0 0 90px;
   font-size: 13px;
   color: var(--zg-text-secondary);
-}
-.result-skeleton {
-  padding: 8px;
 }
 @media (max-width: 720px) {
   .source-page-head {

@@ -2,7 +2,6 @@ import type {
   NoticeDetail,
   SourceItem,
   SourceProbeResult,
-  SourceSearchResult,
 } from '@/types/notice'
 
 /**
@@ -55,34 +54,6 @@ export const mockSources: SourceItem[] = [
 ]
 
 /** Mock 搜索结果：模拟搜索引擎返回的校园网站候选 */
-export const mockSourceSearchResults: SourceSearchResult[] = [
-  {
-    title: '成都大学教务处 - 通知公告',
-    url: 'https://jwc.cdu.edu.cn/index/tzgg.htm',
-    snippet: '发布选课、考试、成绩、学籍等教学相关通知，提供最新公告列表。',
-    domain: 'jwc.cdu.edu.cn',
-  },
-  {
-    title: '成都大学学生工作部（处） - 通知公告',
-    url: 'https://xsc.cdu.edu.cn/index/tzgg.htm',
-    snippet: '奖助学金评定、宿舍管理、思政教育等学生事务通知与公示。',
-    domain: 'xsc.cdu.edu.cn',
-  },
-  {
-    title: '成都大学图书馆 - 读者通知',
-    url: 'https://lib.cdu.edu.cn/xxfw/tzgg.htm',
-    snippet: '开放时间调整、数据库试用、阅读推广活动与讲座通知。',
-    domain: 'lib.cdu.edu.cn',
-  },
-  {
-    title: '成都大学招生就业处 - 就业信息',
-    url: 'https://zjy.cdu.edu.cn/jyxx/jygg.htm',
-    snippet: '校园招聘会、实习实践、就业政策与宣讲会信息。',
-    domain: 'zjy.cdu.edu.cn',
-  },
-]
-
-/** Mock 网址探测结果 */
 export function mockProbeSource(url: string): SourceProbeResult {
   if (!/^https?:\/\//.test(url)) {
     return {

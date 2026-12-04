@@ -58,14 +58,6 @@ export interface SourceItem {
   notice_count?: number
 }
 
-/** 联网搜索到的候选网站 */
-export interface SourceSearchResult {
-  title: string
-  url: string
-  snippet: string
-  domain: string
-}
-
 /** 网址探测结果：能不能作为一个通知列表页来采集 */
 export interface SourceProbeResult {
   ok: boolean

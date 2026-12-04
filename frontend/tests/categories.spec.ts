@@ -8,8 +8,8 @@ import {
   getGroupCategories,
   resolveFieldValue,
 } from '@/config/categories'
-import { mockProbeSource, mockSourceSearchResults } from '@/api/mock/data'
-import { probeSourceUrl, searchSourceSites } from '@/api/sources'
+import { mockProbeSource } from '@/api/mock/data'
+import { probeSourceUrl } from '@/api/sources'
 
 function detail(extra: Record<string, string | string[]>): NoticeDetail {
   return {
@@ -130,12 +130,6 @@ describe('分类专属字段', () => {
 })
 
 describe('信息源发现（Mock）', () => {
-  it('关键词搜索返回网站候选', async () => {
-    const results = await searchSourceSites('教务处')
-    expect(results.length).toBeGreaterThan(0)
-    expect(results[0]).toHaveProperty('domain')
-  })
-
   it('探测合法网址给出站点名与样例标题', async () => {
     const result = await probeSourceUrl('https://jwc.cdu.edu.cn/index/tzgg.htm')
     expect(result.ok).toBe(true)
@@ -147,11 +141,5 @@ describe('信息源发现（Mock）', () => {
     const result = mockProbeSource('not-a-url')
     expect(result.ok).toBe(false)
     expect(result.reason).toContain('http')
-  })
-
-  it('搜索结果带域名，便于用户判断站点归属', () => {
-    for (const item of mockSourceSearchResults) {
-      expect(item.domain).toMatch(/\.edu\.cn$/)
-    }
   })
 })

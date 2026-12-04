@@ -1,4 +1,4 @@
-"""信息源查询、发现、添加与移除 API。"""
+"""信息源查询、探测、添加与移除 API。"""
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -7,13 +7,8 @@ from urllib.parse import urlparse
 from app.crawlers.wechat import is_wechat_article
 from app.database import get_db
 from app.models import Notice, Source
-from app.schemas import (
-    SourceCreateRequest,
-    SourceItem,
-    SourceProbeResult,
-    SourceSearchResult,
-)
-from app.services.source_discovery import probe_url, search_sites
+from app.schemas import SourceCreateRequest, SourceItem, SourceProbeResult
+from app.services.source_discovery import probe_url
 
 router = APIRouter()
 
@@ -41,14 +36,6 @@ def list_sources(db: Session = Depends(get_db)):
         ).all()
     )
     return [_to_item(s, counts.get(s.id, 0)) for s in sources]
-
-
-@router.get("/sources/search", response_model=list[SourceSearchResult])
-def search_source_candidates(q: str):
-    """像搜索引擎一样按关键词找校园网站候选（只读，不写入数据库）。"""
-    if not q or not q.strip():
-        return []
-    return [SourceSearchResult(**item) for item in search_sites(q)]
 
 
 @router.get("/sources/probe", response_model=SourceProbeResult)

@@ -54,13 +54,6 @@ class SourceItem(BaseModel):
     notice_count: int = 0
 
 
-class SourceSearchResult(BaseModel):
-    title: str
-    url: str
-    snippet: str
-    domain: str
-
-
 class SourceProbeResult(BaseModel):
     ok: bool
     name: str

@@ -6,7 +6,6 @@ from app.schemas.notice import (
     SourceCreateRequest,
     SourceItem,
     SourceProbeResult,
-    SourceSearchResult,
 )
 
 __all__ = [
@@ -15,7 +14,6 @@ __all__ = [
     "NoticeListResp",
     "SourceItem",
     "NoticeAttachment",
-    "SourceSearchResult",
     "SourceProbeResult",
     "SourceCreateRequest",
 ]
