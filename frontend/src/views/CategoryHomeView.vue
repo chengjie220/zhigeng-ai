@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { getNotices, getStats } from '@/api/notices'
+import { getNotices } from '@/api/notices'
 import { getSources } from '@/api/sources'
 import TimeBucketBoard from '@/components/TimeBucketBoard.vue'
 import DeadlineBadge from '@/components/DeadlineBadge.vue'
@@ -18,6 +18,12 @@ import {
   hasFocusPreferences,
   setFocusedCategories,
 } from '@/utils/categoryPrefs'
+import {
+  SOURCE_PREFS_EVENT,
+  getSelectedSourceIds,
+  hasNoSubscription,
+  subscribedSourceFilter,
+} from '@/utils/sourcePrefs'
 import type { NoticeItem } from '@/types/notice'
 
 interface VisibleGroup extends DynamicGroup {
@@ -37,6 +43,9 @@ const draft = ref<string[]>([])
 const drawerVisible = ref(false)
 const popoverVisible = ref(false)
 const askVisible = ref(false)
+/** 首页只看已订阅来源；null 表示从未设置过（默认全部来源） */
+const subscribedIds = ref<number[] | null>(getSelectedSourceIds())
+const noSubscription = ref(hasNoSubscription())
 
 function openAsk() {
   askVisible.value = true
@@ -84,20 +93,32 @@ async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [stats, sources, all, urgent] = await Promise.all([
-      getStats(),
+    subscribedIds.value = getSelectedSourceIds()
+    noSubscription.value = hasNoSubscription()
+    // 首页只放已订阅来源的通知；未设置过订阅时保持「全部来源」
+    const sourceFilter = subscribedSourceFilter()
+    const [sources, all, urgent] = await Promise.all([
       getSources().catch(() => []),
-      getNotices({ sort: 'published', page_size: 200 }),
-      getNotices({ deadline_status: 'urgent', page_size: 200 }),
+      noSubscription.value
+        ? Promise.resolve({ items: [], total: 0, page: 1, page_size: 0 })
+        : getNotices({ sort: 'published', page_size: 200, source_ids: sourceFilter }),
+      noSubscription.value
+        ? Promise.resolve({ items: [], total: 0, page: 1, page_size: 0 })
+        : getNotices({ deadline_status: 'urgent', page_size: 200, source_ids: sourceFilter }),
     ])
-    total.value = stats.total
-    sourceCount.value = sources.length
     allItems.value = all.items
     urgentItems.value = urgent.items
+    total.value = all.total
+    // 顶部只报「已订阅来源」的数量，避免和首页内容对不上
+    sourceCount.value = subscribedIds.value === null
+      ? sources.length
+      : sources.filter((s) => subscribedIds.value!.includes(s.id)).length
     const available = catalog.value.categories.map((c) => c.key)
-    focused.value = hasFocusPreferences()
-      ? getFocusedCategories(available)
-      : defaultFocusKeys(catalog.value.categories)
+    const saved = hasFocusPreferences() ? getFocusedCategories(available) : defaultFocusKeys(catalog.value.categories)
+    // 订阅来源变化后，之前选的类别可能整类消失了，回退到默认关注，避免首页空白
+    focused.value = saved.length === 0 && available.length > 0
+      ? defaultFocusKeys(catalog.value.categories)
+      : saved
   } catch {
     error.value = '分类数据加载失败，请稍后重试'
   } finally {
@@ -158,7 +179,21 @@ function cleanTitle(title: string): string {
   return title.replace(/^【示例】/, '')
 }
 
-onMounted(load)
+/** 在信息源页切换订阅后回到首页，或跨标签页改动，都要按新订阅重新拉数据 */
+function onSourcesChanged() {
+  void load()
+}
+
+onMounted(() => {
+  void load()
+  window.addEventListener(SOURCE_PREFS_EVENT, onSourcesChanged)
+  window.addEventListener('storage', onSourcesChanged)
+})
+
+onBeforeUnmount(() => {
+  window.removeEventListener(SOURCE_PREFS_EVENT, onSourcesChanged)
+  window.removeEventListener('storage', onSourcesChanged)
+})
 </script>
 
 <template>
@@ -166,7 +201,7 @@ onMounted(load)
     <section class="cat-hero">
       <div class="zg-container cat-hero-inner">
         <h1>首页只放你关心的事</h1>
-        <p>{{ sourceCount }} 个网站 · {{ total }} 条通知 · {{ catalog.categories.length }} 类</p>
+        <p>已订阅 {{ sourceCount }} 个来源 · {{ total }} 条通知 · {{ catalog.categories.length }} 类</p>
         <div class="cat-search-row">
           <div class="cat-search">
             <el-input
@@ -228,9 +263,16 @@ onMounted(load)
         <el-button type="primary" @click="load">重新加载</el-button>
       </div>
 
+      <div v-else-if="noSubscription" class="cat-empty zg-card">
+        <h2>还没有订阅任何信息源</h2>
+        <p>去信息源管理里打开你要关注的来源</p>
+        <router-link to="/sources"><el-button type="primary">去订阅</el-button></router-link>
+      </div>
+
       <div v-else-if="catalog.categories.length === 0" class="cat-empty zg-card">
-        <h2>还没有采集到通知</h2>
-        <router-link to="/sources"><el-button type="primary">去添加网站</el-button></router-link>
+        <h2>已订阅的来源还没有通知</h2>
+        <p>后台采集完成后会自动出现在这里</p>
+        <router-link to="/sources"><el-button type="primary">管理信息源</el-button></router-link>
       </div>
 
       <div v-else-if="visibleGroups.length === 0" class="cat-empty zg-card">

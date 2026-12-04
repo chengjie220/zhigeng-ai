@@ -1,5 +1,6 @@
-import { getNotices, getNoticeDetail, getStats } from './notices'
+import { getNotices, getNoticeDetail } from './notices'
 import { getSources } from './sources'
+import { getSelectedSourceIds, subscribedSourceFilter } from '@/utils/sourcePrefs'
 import type { NoticeDetail, NoticeItem, SourceItem } from '@/types/notice'
 import { buildBriefActions, countRecentNotices, type BriefAction } from '@/utils/brief'
 
@@ -20,13 +21,13 @@ export interface BriefData {
  * 详情接口逐条请求，单条失败不影响整份简报（降级为「待核实」）。
  */
 export async function getBriefData(category?: string): Promise<BriefData> {
-  const scoped = category ? { category } : {}
-  const [urgentResp, unknownResp, publishedResp, totalResp, statsResp, sources] = await Promise.all([
+  // 简报与首页口径一致：只看已订阅来源
+  const scoped = category ? { category, source_ids: subscribedSourceFilter() } : { source_ids: subscribedSourceFilter() }
+  const [urgentResp, unknownResp, publishedResp, totalResp, sources] = await Promise.all([
     getNotices({ ...scoped, deadline_status: 'urgent', sort: 'deadline', page_size: 6 }),
     getNotices({ ...scoped, deadline_status: 'unknown', page_size: 1 }),
     getNotices({ ...scoped, sort: 'published', page_size: 50 }),
     category ? getNotices({ ...scoped, page_size: 1 }) : Promise.resolve(null),
-    getStats(),
     getSources().catch(() => [] as SourceItem[]),
   ])
 
@@ -37,12 +38,15 @@ export async function getBriefData(category?: string): Promise<BriefData> {
     if (result.status === 'fulfilled') detailsById.set(actionItems[i].id, result.value)
   })
 
+  const selectedIds = getSelectedSourceIds()
   return {
-    total: totalResp?.total ?? statsResp.total,
+    total: totalResp?.total ?? publishedResp.total,
     urgentTotal: urgentResp.total,
     recentTotal: countRecentNotices(publishedResp.items),
     unknownTotal: unknownResp.total,
-    sourceCount: sources.length,
+    sourceCount: selectedIds === null
+      ? sources.length
+      : sources.filter((s) => selectedIds.includes(s.id)).length,
     actions: buildBriefActions(urgentResp.items, detailsById, 3),
     latest: publishedResp.items.slice(0, 5),
     sources,

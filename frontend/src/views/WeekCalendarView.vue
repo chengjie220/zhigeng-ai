@@ -12,6 +12,7 @@ import type { NoticeItem } from '@/types/notice'
 import type { RemindKind, Todo } from '@/types/todo'
 import { deadlineLabel, formatDate } from '@/utils/date'
 import { dayInfoOf, todayHeadline } from '@/utils/festivals'
+import { subscribedSourceFilter } from '@/utils/sourcePrefs'
 import { buildIcs, icsFileName, toCalendarEvents, todosInRange } from '@/utils/todos'
 import {
   buildWeekDays,
@@ -207,7 +208,12 @@ function openNotice(id: number) {
 /** 侧栏：下周一以后的截止，按最近优先 */
 async function loadUpcoming() {
   try {
-    const res = await getNotices({ deadline_status: 'upcoming', sort: 'deadline', page_size: 6 })
+    const res = await getNotices({
+      deadline_status: 'upcoming',
+      sort: 'deadline',
+      page_size: 6,
+      source_ids: subscribedSourceFilter(),
+    })
     upcoming.value = res.items
   } catch {
     upcoming.value = []

@@ -5,6 +5,9 @@
  */
 const KEY = 'zhigeng_selectedSourceIds'
 
+/** 订阅变化事件：同一页面内切换订阅后，首页等视图可以立即刷新 */
+export const SOURCE_PREFS_EVENT = 'zg:source-prefs-changed'
+
 export function getSelectedSourceIds(): number[] | null {
   try {
     const raw = localStorage.getItem(KEY)
@@ -19,6 +22,24 @@ export function getSelectedSourceIds(): number[] | null {
 
 export function setSelectedSourceIds(ids: number[]): void {
   localStorage.setItem(KEY, JSON.stringify(ids))
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SOURCE_PREFS_EVENT, { detail: ids }))
+  }
+}
+
+/**
+ * 请求层的订阅过滤参数：
+ * 返回 undefined 表示「不限制来源」（未设置过或订阅为空），否则返回来源 ID 列表。
+ */
+export function subscribedSourceFilter(): number[] | undefined {
+  const ids = getSelectedSourceIds()
+  return ids && ids.length > 0 ? ids : undefined
+}
+
+/** 是否需要展示「一条都没订阅」空态（订阅列表显式存了空数组） */
+export function hasNoSubscription(): boolean {
+  const ids = getSelectedSourceIds()
+  return ids !== null && ids.length === 0
 }
 
 /**
