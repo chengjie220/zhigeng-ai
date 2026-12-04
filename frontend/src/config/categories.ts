@@ -1,6 +1,6 @@
 import type { NoticeDetail } from '@/types/notice'
 
-/** 校园通知十四类，覆盖教务处与学院官网真实发布内容 */
+/** 校园通知十五类，覆盖教务处与学院官网真实发布内容 */
 export type CategoryKey =
   | '竞赛'
   | '创新创业'
@@ -9,6 +9,7 @@ export type CategoryKey =
   | '实践'
   | '活动'
   | '讲座'
+  | '人物风采'
   | '考试安排'
   | '选课成绩'
   | '学籍毕业'
@@ -18,7 +19,7 @@ export type CategoryKey =
   | '奖惩处分'
 
 /** 组别：按「谁需要做什么」划分；新网站带来未识别内容时动态追加「新发现」组 */
-export type GroupKey = '成长机会' | '学业事务' | '公告信息' | '新发现'
+export type GroupKey = '成长机会' | '学业事务' | '公告信息' | '人物故事' | '新发现'
 
 export interface CategoryGroup {
   key: GroupKey
@@ -44,6 +45,11 @@ export const GROUPS: CategoryGroup[] = [
     key: '公告信息',
     description: '知晓即可，重点看异议期',
     categories: ['公示', '招投标', '奖惩处分'],
+  },
+  {
+    key: '人物故事',
+    description: '看看别人怎么走过来的',
+    categories: ['人物风采'],
   },
 ]
 
@@ -161,6 +167,18 @@ export const CATEGORIES: CategorySpec[] = [
       { key: 'extra.主讲人', label: '主讲人', type: 'text' },
       { key: 'extra.主办单位', label: '主办单位', type: 'text' },
       { key: 'application_method', label: '参与方式', type: 'text' },
+    ],
+  },
+  {
+    key: '人物风采',
+    group: '人物故事',
+    description: '保研经验、优秀学生、校友成长故事',
+    cues: ['人物', '专访', '风采', '榜样', '标兵', '先锋', '优秀毕业生', '保研', '十佳大学生', '优秀校友', '获得者'],
+    fields: [
+      { key: 'extra.人物', label: '主人公', type: 'text' },
+      { key: 'extra.去向', label: '升学去向', type: 'text' },
+      { key: 'extra.荣誉', label: '所获荣誉', type: 'text' },
+      { key: 'extra.学院', label: '所属学院', type: 'text' },
     ],
   },
   {

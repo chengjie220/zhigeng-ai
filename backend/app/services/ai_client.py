@@ -24,8 +24,8 @@ PROMPT_VERSION = "v6"
 SYSTEM_PROMPT = (
     "你是高校通知信息抽取器。只从给定正文中提取信息，禁止编造。"
     "输出一个 JSON 对象，字段："
-    "category(优先从竞赛/创新创业/升学就业/就业指导/实践/活动/讲座/考试安排/选课成绩/学籍毕业/党团事务/公示/招投标/奖惩处分 十四类中选最贴切的一类；"
-    "考研、考公、考编、招聘归升学就业。若都不贴切，用原文里的核心事务名作为新类别，例如『馆务公告』『后勤服务』，不要硬塞进『活动』)、summary(不超过100字的摘要)、"
+    "category(优先从竞赛/创新创业/升学就业/就业指导/实践/活动/讲座/人物风采/考试安排/选课成绩/学籍毕业/党团事务/公示/招投标/奖惩处分 十五类中选最贴切的一类；"
+    "考研、考公、考编、招聘归升学就业；保研经验、优秀学生、校友故事这类写人的报道归人物风采。若都不贴切，用原文里的核心事务名作为新类别，例如『馆务公告』『后勤服务』，不要硬塞进『活动』)、summary(不超过100字的摘要)、"
     "audience(字符串数组，如[\"在校本科生\"])、"
     "deadline_date(报名/参与截止日期或公示期截止日，格式YYYY-MM-DD，没有则null)、"
     "deadline_time(截止具体时分，格式HH:MM，原文没写则null)、"
@@ -34,7 +34,7 @@ SYSTEM_PROMPT = (
     "竞赛可含『级别』『团队规模』；公示可含『公示对象』『异议反馈』『公示单位』；"
     "讲座可含『时间』『地点』『主讲人』『主办单位』；"
     "活动可含『时间地点』『主办单位』；实践可含『实践地点』『服务时长』；"
-    "升学就业可含『考试时间』『招录单位』『准考证打印』；考试安排可含『考试时间』『考试地点』『准考证打印』；选课成绩可含『办理事项』『平台入口』『考核时间』；学籍毕业可含『办理事项』『所需材料』；招投标可含『采购标的』『中选候选人』『异议反馈』。"
+    "升学就业可含『考试时间』『招录单位』『准考证打印』；考试安排可含『考试时间』『考试地点』『准考证打印』；选课成绩可含『办理事项』『平台入口』『考核时间』；学籍毕业可含『办理事项』『所需材料』；招投标可含『采购标的』『中选候选人』『异议反馈』；人物风采可含『人物』『去向』『荣誉』。"
     "只填原文明确写出的，没写就不要放进 extra)、"
     "evidence(对象：为deadline_date/application_method/audience各给一句能佐证的原文片段)。"
     "注意：发布时间不是截止日期；evidence里的片段必须逐字来自原文。"
@@ -113,6 +113,16 @@ _CATEGORY_RULES = [
     # 「XX项目采购公告」是招投标，哪怕标题里带着「创新创业学院」——
     # 采购/比选/招标是最硬的信号，必须排在竞赛与创新创业之前
     ("招投标", re.compile(r"比选|招标|采购|中标|磋商|询价|中选候选人")),
+    # 人物报道：写「人」不写「事」——保研经验、优秀学生、校友故事都归这里。
+    # 排在竞赛之前，才能接住「【人物】李思远：从竞赛小白到国赛一等奖」这种标题；
+    # 否定断言负责挡住组织事务词，否则「优秀学生标兵评选通知」会被抢成人物稿，
+    # 「校友分享会」「校友返校活动」也会从讲座、活动类里掉出来。
+    ("人物风采", re.compile(
+        r"^(?!.*(?:报名|评选|评比|申报|申请|招聘|招标|采购|比选|公示|返校|校庆|"
+        r"分享会|讲座|报告会|论坛|沙龙|培训))"
+        r".*(?:人物|专访|风采|榜样|标兵|先锋(?!岗)|优秀毕业生|保研|十佳大学生|"
+        r"优秀校友|校友故事|成长故事|获得者|青春榜样|青春之星|追梦人|奋斗者)"
+    )),
     ("竞赛", re.compile(r"竞赛|比赛|大赛|选拔赛|挑战赛|评比|评选")),
     # 党课带「培训」二字，须先于讲座命中
     ("党团事务", re.compile(r"党校|党课|入党积极分子|发展对象|党支部|团委|团员|主题团日")),
@@ -262,6 +272,23 @@ def classify_category(title: str, body: str = "") -> str:
     return "其他通知"
 
 
+_NAME_ONLY = re.compile(r"^[\u4e00-\u9fa5·]{2,4}$")
+# 长横线优先，避免「——何智恒」被单横线切成「—何智恒」
+_TITLE_SEPS = ("——", "—", "--", "｜", "|")
+
+
+def person_name_in_title(title: str) -> str | None:
+    """从标题末段或冒号前取人名；取到的不是 2-4 个汉字就放弃，不做猜测。"""
+    title = (title or "").strip()
+    for sep in _TITLE_SEPS:
+        if sep in title:
+            tail = title.rsplit(sep, 1)[-1].strip(" 　：:，,。.！!？?、")
+            if _NAME_ONLY.match(tail):
+                return tail
+    head = re.sub(r"^【[^】]*】", "", title).split("：")[0].split(":")[0].strip()
+    return head if _NAME_ONLY.match(head) else None
+
+
 def extract_category_extra(category: str, title: str, body: str) -> dict[str, str]:
     """按分类提取专属字段。所有值都来自原文正则命中，不做推断。"""
     text = f"{title}\n{body}"
@@ -354,6 +381,33 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
         when = _sentence_with(sentences, re.compile(r"时间|地点"), 90)
         if when:
             extra["时间地点"] = when
+
+    elif category == "人物风采":
+        # 姓名写在标题里最靠得住（「……——何智恒」），正文里重名/职务太多，不猜
+        name = person_name_in_title(title)
+        if name:
+            extra["人物"] = name
+        where = _first_group(
+            re.compile(
+                r"(?:保研|推免|保送|考取|录取)(?:至|到|入|往)?\s*"
+                r"([\u4e00-\u9fa5A-Za-z]{2,12}(?:大学|学院|研究院|研究所))"
+            ),
+            text,
+        )
+        if where:
+            extra["去向"] = where
+        honor = _first_group(
+            re.compile(
+                r"(国家奖学金|国家励志奖学金|校长奖学金|校级?奖学金|"
+                r"优秀毕业生|优秀学生干部|十佳大学生|三好学生|优秀共产党员)"
+            ),
+            text,
+        )
+        if honor:
+            extra["荣誉"] = honor
+        college = _first_group(re.compile(r"([\u4e00-\u9fa5]{2,10}学院)"), text)
+        if college:
+            extra["学院"] = college
 
     elif category == "奖惩处分":
         who = _sentence_with(sentences, re.compile(r"学生|同学|给予"), 90)

@@ -52,4 +52,12 @@ describe('用户订阅类别', () => {
     localStorage.setItem('zg_focused_categories', '{ not json')
     expect(getFocusedCategories()).toEqual(CATEGORY_KEYS)
   })
+
+  it('老用户存过订阅时，新上线的类别自动补进关注，不用手动勾选', () => {
+    localStorage.setItem('zg_focused_categories', JSON.stringify(['竞赛', '公示']))
+    expect(getFocusedCategories()).toEqual(['竞赛', '公示', '人物风采'])
+    // 补过一次就记住了，用户随后取消也能保持取消状态
+    expect(toggleFocusedCategory('人物风采')).toBe(false)
+    expect(getFocusedCategories()).toEqual(['竞赛', '公示'])
+  })
 })

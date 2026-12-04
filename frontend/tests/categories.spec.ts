@@ -35,16 +35,16 @@ function detail(extra: Record<string, string | string[]>): NoticeDetail {
 }
 
 describe('分类专属字段', () => {
-  it('十四类齐全，且每类都有自己的字段清单', () => {
+  it('十五类齐全，且每类都有自己的字段清单', () => {
     expect(CATEGORIES.map((c) => c.key)).toEqual([
-      '竞赛', '创新创业', '升学就业', '就业指导', '实践', '活动', '讲座',
+      '竞赛', '创新创业', '升学就业', '就业指导', '实践', '活动', '讲座', '人物风采',
       '考试安排', '选课成绩', '学籍毕业', '党团事务', '公示', '招投标', '奖惩处分',
     ])
     for (const spec of CATEGORIES) expect(spec.fields.length).toBeGreaterThanOrEqual(4)
   })
 
-  it('按真实教务内容分成三组，每组类别完整', () => {
-    expect(GROUPS.map((g) => g.key)).toEqual(['成长机会', '学业事务', '公告信息'])
+  it('按真实教务内容分成四组，每组类别完整', () => {
+    expect(GROUPS.map((g) => g.key)).toEqual(['成长机会', '学业事务', '公告信息', '人物故事'])
     expect(getGroupCategories('成长机会').map((c) => c.key)).toEqual([
       '竞赛', '创新创业', '升学就业', '就业指导', '实践', '活动', '讲座',
     ])
@@ -54,6 +54,7 @@ describe('分类专属字段', () => {
     expect(getGroupCategories('公告信息').map((c) => c.key)).toEqual([
       '公示', '招投标', '奖惩处分',
     ])
+    expect(getGroupCategories('人物故事').map((c) => c.key)).toEqual(['人物风采'])
     for (const spec of CATEGORIES) {
       expect(GROUPS.some((g) => g.key === spec.group), `${spec.key} 未归入任何组别`).toBe(true)
     }

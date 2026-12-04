@@ -6,7 +6,7 @@
 """
 from app.crawlers.base import ArticleContent, ListEntry
 from app.models import Notice, Source
-from app.services.ai_client import classify_category
+from app.services.ai_client import classify_category, extract_category_extra
 from app.services.reclassify import reclassify_notices, title_category
 
 # 真实页面正文：导航里先出现学院名，采购信息在后面
@@ -52,6 +52,29 @@ def test_真正的双创事务仍归创新创业():
     """收紧的是「科创」二字，不是双创业务本身。"""
     assert classify_category("关于开展2026年大学生创新创业训练计划项目申报的通知") == "创新创业"
     assert classify_category("关于2026年科创项目结题验收的通知") == "创新创业"
+
+
+def test_人物报道单独成类():
+    """公众号会发保研、优秀学生的人物稿；这类写「人」的内容要单独一类，不能混进竞赛。"""
+    assert classify_category("科创先锋｜行胜于言，追求卓越——何智恒") == "人物风采"
+    assert classify_category("保研北大！她用四年时间把热爱做成专业") == "人物风采"
+    assert classify_category("【人物】李思远：从竞赛小白到国赛一等奖") == "人物风采"
+    assert classify_category("国家奖学金获得者风采展示") == "人物风采"
+
+
+def test_人物稿规则不抢通知与活动():
+    """「评选」「分享会」「返校」在场时仍是原类别，否则人物规则会把整批通知吃掉。"""
+    assert classify_category("关于评选2025年优秀学生标兵的通知") == "竞赛"
+    assert classify_category("2025年推免工作通知") == "升学就业"
+    assert classify_category("优秀校友成长故事分享会") == "讲座"
+    assert classify_category("优秀校友返校参加校庆活动") == "活动"
+
+
+def test_人物稿抽出姓名去向与荣誉():
+    extra = extract_category_extra(
+        "人物风采", "科创先锋｜行胜于言——何智恒", "他保研至浙江大学，曾获国家奖学金。"
+    )
+    assert extra == {"人物": "何智恒", "去向": "浙江大学", "荣誉": "国家奖学金"}
 
 
 def test_无信号时落到其他通知():
