@@ -1,7 +1,7 @@
 <view class="page">
     <view class="head">
         <text class="head-title">订阅哪些来源</text>
-        <text class="head-desc">勾上的平台有新通知时，会在「机会」页顶部提示你。只记在这台手机上，不上传。</text>
+        <text class="head-desc">取消订阅的来源，通知不会再出现在「机会」页；有更新时也只统计你订阅的部分。只记在这台手机上，不上传。</text>
     </view>
 
     <view wx:if="{{viewState === 'loading'}}" class="state">

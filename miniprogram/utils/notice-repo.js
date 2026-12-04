@@ -98,6 +98,10 @@ function baseQuery(opt) {
         const kw = String(opt.keyword).replace(/[%,()]/g, '')
         if (kw) query = query.or('title.ilike.%' + kw + '%,summary.ilike.%' + kw + '%')
     }
+    // 取消了订阅的来源不进首页，和网站「首页只展示已订阅来源」一致
+    if (opt.muted && opt.muted.length) {
+        query = query.notIn('source_name', opt.muted)
+    }
     if (opt.tag) {
         // 多个 or 条件在 PostgREST 里是 AND 关系，与关键词互不干扰
         const tag = String(opt.tag).replace(/[%,()]/g, '')
@@ -107,12 +111,11 @@ function baseQuery(opt) {
 }
 
 /** 数据里真实存在的类别及条数：分类条和类别面板都由它推导，新增来源后自动变长 */
-async function fetchCategories() {
+async function fetchCategories(muted) {
     try {
-        const { data, error } = await withTimeout(
-            cloud.database.from(TABLE).select('category').range(0, 999),
-            '查询类别超时'
-        )
+        let query = cloud.database.from(TABLE).select('category')
+        if (muted && muted.length) query = query.notIn('source_name', muted)
+        const { data, error } = await withTimeout(query.range(0, 999), '查询类别超时')
         if (error) return { list: [], error: describeError(error) }
         const map = {}
         ;(data || []).forEach((r) => {

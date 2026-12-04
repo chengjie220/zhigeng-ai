@@ -111,6 +111,7 @@ Page({
         this.focused = []
         this.tagList = tags.read()
         this.setData({ tags: this.tagList })
+        this.lastMutedKey = (subs.readMuted() || []).slice().sort().join('|')
         subs.ensureInited()
         this.setData({ headline: todayHeadline(new Date()) })
         this.bootstrap()
@@ -138,7 +139,10 @@ Page({
         // 别的页面/上次会话可能改过标签，重新进首页要先同步回来
         this.tagList = tags.read()
         this.setData({ tags: this.tagList })
-        const res = await repo.fetchCategories()
+        this.lastMutedKey = (subs.readMuted() || []).slice().sort().join('|')
+        const muted = subs.readMuted()
+        this.lastMutedKey = (muted || []).slice().sort().join('|')
+        const res = await repo.fetchCategories(muted)
         this.catAll = res.error ? [] : res.list
         const counts = {}
         this.catAll.forEach((c) => {
@@ -238,6 +242,17 @@ Page({
         subs.ensureInited()
         this.checkUnread()
         this.loadDeadlineTip()
+        // 从「我的 → 订阅」回来时来源屏蔽可能变了：类别条和列表都要跟着重算
+        const mutedKey = (subs.readMuted() || []).slice().sort().join('|')
+        if (mutedKey !== this.lastMutedKey) {
+            this.lastMutedKey = mutedKey
+            this.reloadAll()
+        }
+    },
+
+    async reloadAll() {
+        await this.loadCategories()
+        this.load(true)
     },
 
     /** 数一下订阅范围内有多少条是上次之后新入库的 */
@@ -325,6 +340,7 @@ Page({
             category: this.data.category,
             categories: this.queryCategories(),
             tag: this.queryTag(),
+            muted: subs.readMuted(),
             keyword: this.data.keyword,
             page: 0,
             pageSize: PAGE_SIZE,
@@ -358,6 +374,7 @@ Page({
             category: this.data.category,
             categories: this.queryCategories(),
             tag: this.queryTag(),
+            muted: subs.readMuted(),
             keyword: this.data.keyword,
         })
         this.expiredLoaded = true
@@ -387,6 +404,17 @@ Page({
                 title: '关注的类别里没有新内容',
                 desc: '点分类条右侧的「关注」，多勾几类试试',
             }
+        } else if (
+            !list.length &&
+            this.data.category === CHIP_ALL &&
+            this.data.sort === 'latest' &&
+            !this.data.keyword &&
+            (subs.readMuted() || []).length
+        ) {
+            empty = {
+                title: '这些来源你都取消订阅了',
+                desc: '去「我的 → 订阅」把来源加回来，就能继续看到内容',
+            }
         } else if (this.queryTag()) {
             empty = {
                 title: '「' + this.queryTag() + '」下还没有通知',
@@ -414,6 +442,7 @@ Page({
                 category: this.data.category,
                 categories: this.queryCategories(),
                 tag: this.queryTag(),
+                muted: subs.readMuted(),
                 keyword: this.data.keyword,
                 page,
                 pageSize: PAGE_SIZE,
