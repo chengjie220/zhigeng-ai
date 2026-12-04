@@ -261,7 +261,8 @@ onMounted(load)
             <el-skeleton v-for="i in 3" :key="i" :rows="2" animated class="result-skeleton" />
           </div>
           <div v-else-if="searched && !searchResults.length" class="dialog-empty">
-            没有找到候选站点。切换到「粘贴网址」直接添加。
+            没搜到可用的校园站点（搜索引擎常忽略 site: 限制，返回的多是百科和攻略，已被过滤）。
+            切换到「粘贴网址」直接添加更可靠；输入「成都大学」可直接选已收录的校内栏目。
           </div>
           <div v-else class="result-list">
             <button
