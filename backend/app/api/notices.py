@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 from datetime import date, datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query
@@ -29,7 +30,45 @@ def _stale_cutoff() -> str:
     return (date.today() - timedelta(days=STALE_KEEP_DAYS - 1)).isoformat()
 
 
-def _to_item(n: Notice, source_name: str) -> NoticeItem:
+# 搜索词分隔：空格、全角空格、英文逗号、顿号、加号。多词之间是 AND 关系。
+_TERM_SEP = re.compile(r"[\s\u3000,，、+]+")
+_MAX_TERMS = 6
+
+
+def _split_terms(raw: str | None) -> list[str]:
+    """把「竞赛 培训」拆成 ['竞赛', '培训']；去重、限长，避免拼出离谱的 LIKE。"""
+    if not raw:
+        return []
+    out: list[str] = []
+    for piece in _TERM_SEP.split(raw.strip()):
+        term = piece.strip()[:24]
+        if term and term not in out:
+            out.append(term)
+        if len(out) >= _MAX_TERMS:
+            break
+    return out
+
+
+def _match_snippet(body: str | None, terms: list[str], limit: int = 90) -> str:
+    """正文命中时截一小段上下文，让用户看见「为什么搜到这条」。"""
+    if not body or not terms:
+        return ""
+    text = re.sub(r"\s+", " ", body)
+    low = text.lower()
+    pos = -1
+    for term in terms:
+        pos = low.find(term.lower())
+        if pos >= 0:
+            break
+    if pos < 0:
+        return ""
+    start = max(0, pos - 24)
+    end = min(len(text), pos + limit)
+    snippet = text[start:end].strip()
+    return ("…" if start > 0 else "") + snippet + ("…" if end < len(text) else "")
+
+
+def _to_item(n: Notice, source_name: str, terms: list[str] | None = None) -> NoticeItem:
     return NoticeItem(
         id=n.id,
         title=n.title,
@@ -42,6 +81,8 @@ def _to_item(n: Notice, source_name: str) -> NoticeItem:
         summary=n.summary or "",
         ai_status=n.ai_status,
         original_url=n.original_url,
+        # 只有正文命中时才给片段；标题/摘要已经直接命中，再贴一段是重复信息
+        match_snippet=_match_snippet(n.body_text, terms) if terms else "",
     )
 
 
@@ -86,10 +127,18 @@ def list_notices(
     today, week = _today_bounds()
     stmt = select(Notice, Source.name).join(Source, Notice.source_id == Source.id)
 
-    if q:
-        like = f"%{q.strip()}%"
+    # 搜索：多个词之间是 AND，每个词在标题/摘要/分类/正文里任一命中即可。
+    # 正文（body_text）必须参与——「挑战杯」「报名」这类词大量只出现在正文里。
+    terms = _split_terms(q)
+    for term in terms:
+        like = f"%{term}%"
         stmt = stmt.where(
-            or_(Notice.title.like(like), Notice.summary.like(like), Notice.category.like(like))
+            or_(
+                Notice.title.like(like),
+                Notice.summary.like(like),
+                Notice.category.like(like),
+                Notice.body_text.like(like),
+            )
         )
     if category:
         stmt = stmt.where(Notice.category == category)
@@ -116,14 +165,28 @@ def list_notices(
 
     # 默认视图不展示「截止超过一周」的旧机会，否则首屏全是过期信息。
     # 用户主动筛「已截止」时不隐藏——那次查询本身就是来找历史的。
-    if deadline_status != "expired":
+    # 搜索时也不隐藏：找「挑战杯」却因为那是半年前的而返回 0 条，是明确的错误。
+    if deadline_status != "expired" and not terms:
         stmt = stmt.where(
             or_(Notice.deadline_date.is_(None), Notice.deadline_date >= _stale_cutoff())
         )
 
     total = db.execute(select(func.count()).select_from(stmt.subquery())).scalar_one()
 
-    if sort == "published":
+    if terms:
+        # 搜索按相关性：未过期的在前 → 标题命中的在前 → 新的在前。
+        # 搜索是明确的「找东西」，所以忽略 sort 参数，避免把最相关的排到第 3 页。
+        title_hit = case(
+            (or_(*[Notice.title.like(f"%{t}%") for t in terms]), 0), else_=1
+        )
+        expired = case((Notice.deadline_date < today, 1), else_=0)
+        stmt = stmt.order_by(
+            expired.asc(),
+            title_hit.asc(),
+            Notice.published_at.desc(),
+            Notice.id.desc(),
+        )
+    elif sort == "published":
         # 最新发布：已截止的统一沉底，组内仍按发布时间倒序
         stmt = stmt.order_by(
             case(
@@ -149,7 +212,7 @@ def list_notices(
         )
 
     rows = db.execute(stmt.offset((page - 1) * page_size).limit(page_size)).all()
-    items = [_to_item(n, name) for n, name in rows]
+    items = [_to_item(n, name, terms) for n, name in rows]
     return NoticeListResp(items=items, total=total, page=page, page_size=page_size)
 
 

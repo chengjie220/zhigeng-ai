@@ -268,9 +268,11 @@ onMounted(async () => {
         v-else-if="items.length === 0"
         :title="hasActiveFilter ? '没有找到匹配的校园机会' : '暂时没有校园机会'"
         :description="
-          hasActiveFilter
-            ? `当前条件：${filterSummary || '未设置'}。试试减少筛选条件或换一个更宽泛的关键词。`
-            : '管理员还未采集到通知，稍后再来看看'
+          appliedKeyword
+            ? `「${appliedKeyword}」在标题、摘要和正文里都没有命中。换成更短的词（如只留「竞赛」），或用空格并列两个词缩小范围。`
+            : hasActiveFilter
+              ? `当前条件：${filterSummary || '未设置'}。试试减少筛选条件或换一个更宽泛的关键词。`
+              : '管理员还未采集到通知，稍后再来看看'
         "
         show-clear
         @clear="resetFilters"
@@ -286,7 +288,10 @@ onMounted(async () => {
               · 仅显示已订阅来源
             </router-link>
           </div>
+          <!-- 搜索时后端按相关性排序，下拉框会误导，直接说明 -->
+          <span v-if="appliedKeyword" class="sort-hint">按相关性排序</span>
           <el-select
+            v-else
             :model-value="sort"
             size="small"
             class="sort-select"
@@ -307,6 +312,7 @@ onMounted(async () => {
             :key="n.id"
             :notice="n"
             :favorited="favoriteIds.includes(n.id)"
+            :keyword="appliedKeyword"
             @toggle-favorite="onToggleFavorite"
           />
         </div>
@@ -397,6 +403,11 @@ onMounted(async () => {
 .sort-select {
   width: 132px;
   flex: none;
+}
+.sort-hint {
+  flex: none;
+  font-size: 12px;
+  color: var(--zg-text-tertiary, #8a939b);
 }
 .notice-list {
   display: flex;

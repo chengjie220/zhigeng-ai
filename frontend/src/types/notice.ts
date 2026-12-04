@@ -14,6 +14,8 @@ export interface NoticeItem {
   summary: string
   ai_status: AiStatus
   original_url: string
+  /** 关键词只在正文里命中时给出的上下文片段 */
+  match_snippet?: string
 }
 
 /** 原文证据：字段名 -> 原文片段 */

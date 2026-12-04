@@ -16,6 +16,8 @@ class NoticeItem(BaseModel):
     summary: str
     ai_status: str  # done / pending / failed
     original_url: str
+    # 关键词只在正文里命中时，给一小段上下文，让用户看见「为什么搜到这条」
+    match_snippet: str = ""
 
 
 class NoticeAttachment(BaseModel):

@@ -81,7 +81,10 @@ assets/logo/app-icon-*.png       头像产物：1024 / 512 / 192 / 144，浅底�
 
 - 面板顶部「我的标签 / + 新建」，用 `wx.showModal({ editable: true })` 收词，最多 8 个、单个 12 字
 - 存本机 `zhigeng_custom_tags`（纯字符串数组）；写入前会剔掉 `% , ( )` 和多余空白，避免破坏 PostgREST 过滤语法
-- 选中标签时走 `or(title.ilike.%词%,summary.ilike.%词%)`，与「未截止/已截止沉底」的条件用多个 `or` 参数叠加（PostgREST 里多个 `or` 是 AND 关系，已验证）
+- 选中标签时走 `or(title.ilike, summary.ilike, body_text.ilike)`，**正文也参与匹配**；
+  多个词（标签 + 搜索词）用 `or(and(or(...),or(...)))` 表达 AND。
+  注意：PostgREST 里连续调用两次 `.or()` 会互相覆盖（实测返回 0 条），必须一次表达完
+- 搜索时不再叠加「未截止」的截止条件：搜索是主动找东西，半年前已截止的「挑战杯」也要搜得到
 - 标签 chip 用琥珀色 + `#` 前缀，和系统类别区分开；点标签旁的 `×` 删除，删的正是当前项时退回「全部」
 - 标签没有内容时列表是空的，空态文案会写成「「考公」下还没有通知」，不会被误当成故障
 
@@ -129,7 +132,7 @@ assets/logo/app-icon-*.png       头像产物：1024 / 512 / 192 / 144，浅底�
 - **首页列表也按订阅过滤**（与网站「首页只展示已订阅来源」一致）：`fetchActive/Expired/Upcoming/fetchCategories`
   都带 `notIn('source_name', 忽略列表)`，从订阅页返回时对比屏蔽集合，变了就重拉类别和列表
 - 本地存一个「上次读到的时间」，启动时用 `created_at > 上次时间` + `notIn('source_name', 忽略列表)`
-  + `or(title/summary ilike 关注词)` 统计未读
+  + `or(title/summary ilike 关注词)` 统计未读（未读统计只按标题/摘要，避免正文噪声）
 - 首页顶部显示「有 N 条新通知来自你订阅的来源 / 命中你加的关注词」，同时给「机会」tab 挂角标；
   点「知道了」或下拉刷新即记为已读
 

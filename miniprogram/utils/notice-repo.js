@@ -81,6 +81,32 @@ function activeCutoff(today) {
     return shiftISO(today || todayISO(), -(EXPIRED_KEEP_DAYS - 1))
 }
 
+/** 清掉会破坏 PostgREST 过滤语法的字符 */
+function cleanTerm(raw) {
+    if (!raw) return ''
+    return String(raw).replace(/[%,()*]/g, '').trim().slice(0, 24)
+}
+
+/** 多词拆成数组：空格/全角空格/逗号/顿号分隔，去重，最多 4 个 */
+function splitTerms(raw) {
+    if (!raw) return []
+    const out = []
+    String(raw)
+        .split(/[\s\u3000,，、+]+/)
+        .forEach((piece) => {
+            const t = cleanTerm(piece)
+            if (t && out.indexOf(t) < 0 && out.length < 4) out.push(t)
+        })
+    return out
+}
+
+/** 一个词在标题/摘要/正文任一命中 */
+function termExpr(term) {
+    return (
+        'or(title.ilike.%' + term + '%,summary.ilike.%' + term + '%,body_text.ilike.%' + term + '%)'
+    )
+}
+
 /** 分类 / 关键词这些共用筛选条件 */
 function baseQuery(opt) {
     let query = cloud.database.from(TABLE).select(LIST_COLUMNS, { count: 'exact' })
@@ -94,18 +120,18 @@ function baseQuery(opt) {
         // 「关注」视图：一次把关注的多类都取回来
         query = query.in('category', opt.categories)
     }
-    if (opt.keyword) {
-        const kw = String(opt.keyword).replace(/[%,()]/g, '')
-        if (kw) query = query.or('title.ilike.%' + kw + '%,summary.ilike.%' + kw + '%')
+    // 关键词与标签同时存在时是 AND：标签视图里再搜「报名」，要的是交集而不是并集。
+    // PostgREST 里两次 or() 会互相覆盖（实测返回 0 条），所以必须一次表达：
+    // 单词 → or(...)；多词 → or(and(or(...),or(...)))。
+    const terms = splitTerms(opt.keyword).concat(splitTerms(opt.tag))
+    if (terms.length === 1) {
+        query = query.or(termExpr(terms[0]))
+    } else if (terms.length > 1) {
+        query = query.or('and(' + terms.map(termExpr).join(',') + ')')
     }
     // 取消了订阅的来源不进首页，和网站「首页只展示已订阅来源」一致
     if (opt.muted && opt.muted.length) {
         query = query.notIn('source_name', opt.muted)
-    }
-    if (opt.tag) {
-        // 多个 or 条件在 PostgREST 里是 AND 关系，与关键词互不干扰
-        const tag = String(opt.tag).replace(/[%,()]/g, '')
-        if (tag) query = query.or('title.ilike.%' + tag + '%,summary.ilike.%' + tag + '%')
     }
     return query
 }
@@ -142,9 +168,13 @@ async function fetchActive(options) {
     const from = page * pageSize
     const today = opt.today || todayISO()
     try {
-        const query = baseQuery(opt)
-            .or('deadline_date.is.null,deadline_date.gte.' + today)
-            .order('published_at', { ascending: false })
+        let query = baseQuery(opt)
+        // 搜索时不叠加截止条件：PostgREST 里两次 or() 会互相覆盖（实测返回 0 条），
+        // 而且和网站一致——搜索是主动找东西，半年前的「挑战杯」也该搜得到。
+        if (!opt.keyword && !opt.tag) {
+            query = query.or('deadline_date.is.null,deadline_date.gte.' + today)
+        }
+        query = query.order('published_at', { ascending: false })
         const res = await withTimeout(query.range(from, from + pageSize - 1), '查询通知超时')
         return unpack(res, '查询通知')
     } catch (err) {

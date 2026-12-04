@@ -7,11 +7,60 @@ import { formatDate } from '@/utils/date'
 const props = defineProps<{
   notice: NoticeItem
   favorited: boolean
+  /** 当前搜索词，用于高亮正文命中片段 */
+  keyword?: string
 }>()
 
 const emit = defineEmits<{
   toggleFavorite: [id: number]
 }>()
+
+/**
+ * 把正文片段按关键词切成 [{ text, hit }]，模板里用 span 包高亮。
+ * 不走 v-html——正文来自外部页面，拼 HTML 会有注入风险。
+ */
+const snippetParts = computed(() => {
+  const raw = (props.notice.match_snippet || '').trim()
+  if (!raw) return []
+  const terms = (props.keyword || '')
+    .split(/[\s\u3000,，、+]+/)
+    .map((t) => t.trim())
+    .filter(Boolean)
+  if (!terms.length) return [{ text: raw, hit: false }]
+
+  // 按所有词的出现位置切成区间，避免长短词互相覆盖
+  const marks: Array<[number, number]> = []
+  const low = raw.toLowerCase()
+  for (const term of terms) {
+    const t = term.toLowerCase()
+    let from = 0
+    while (from < low.length) {
+      const at = low.indexOf(t, from)
+      if (at < 0) break
+      marks.push([at, at + t.length])
+      from = at + t.length
+    }
+  }
+  if (!marks.length) return [{ text: raw, hit: false }]
+
+  marks.sort((a, b) => a[0] - b[0])
+  const merged: Array<[number, number]> = []
+  for (const [s, e] of marks) {
+    const last = merged[merged.length - 1]
+    if (last && s <= last[1]) last[1] = Math.max(last[1], e)
+    else merged.push([s, e])
+  }
+
+  const parts: Array<{ text: string; hit: boolean }> = []
+  let cursor = 0
+  for (const [s, e] of merged) {
+    if (s > cursor) parts.push({ text: raw.slice(cursor, s), hit: false })
+    parts.push({ text: raw.slice(s, e), hit: true })
+    cursor = e
+  }
+  if (cursor < raw.length) parts.push({ text: raw.slice(cursor), hit: false })
+  return parts
+})
 
 /** AI 未完成时的摘要占位 */
 const summaryText = computed(() => {
@@ -42,6 +91,16 @@ const aiTag = computed(() => {
     </router-link>
 
     <p class="card-summary">{{ summaryText }}</p>
+
+    <p v-if="snippetParts.length" class="card-snippet">
+      <span class="snippet-label">正文命中</span>
+      <span class="snippet-text">
+        <template v-for="(part, i) in snippetParts" :key="i">
+          <mark v-if="part.hit">{{ part.text }}</mark>
+          <template v-else>{{ part.text }}</template>
+        </template>
+      </span>
+    </p>
 
     <div class="card-meta">
       <span class="meta-item" :title="notice.source_name">🏷 {{ notice.source_name }}</span>
@@ -105,6 +164,35 @@ const aiTag = computed(() => {
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
+}
+.card-snippet {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: #f7faf5;
+  border-left: 2px solid var(--zg-primary, #2f7d5d);
+  color: var(--zg-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.snippet-label {
+  margin-right: 6px;
+  padding: 1px 5px;
+  border-radius: 3px;
+  background: #e6f0ea;
+  color: var(--zg-primary, #2f7d5d);
+  font-size: 11px;
+  white-space: nowrap;
+}
+.card-snippet mark {
+  background: #fff2c2;
+  color: inherit;
+  padding: 0 1px;
+  border-radius: 2px;
 }
 .card-meta {
   display: flex;
