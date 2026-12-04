@@ -87,7 +87,10 @@ class WechatCrawler(BaseCrawler):
         if title_node:
             title = (title_node.get("content") or title_node.get_text(" ", strip=True) or "").strip()
         if not title:
-            title = url.rsplit("/", 1)[-1][:200]
+            # 页面里取不到 #activity-name，多半是被删、被拦或需要验证。
+            # 早期版本会退化成用链接尾部当标题，结果入库一条「s?__biz=...」的脏数据，
+            # 这里改成直接抛错，由上层（账号适配器）跳过这一篇。
+            raise ValueError("公众号文章没取到标题，可能已删除或需要验证")
 
         account_node = soup.select_one("#js_name")
         account = account_node.get_text(" ", strip=True) if account_node else ""
