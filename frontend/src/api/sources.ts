@@ -126,3 +126,16 @@ export async function syncSource(id: number): Promise<{ added: number; found: nu
     found: number
   }
 }
+
+/** 给公众号订阅补录文章链接：微信不开放历史列表，只能手工贴几篇 */
+export async function addSourceArticles(
+  id: number,
+  urls: string[],
+): Promise<{ accepted: number; queued: number; added: number; found: number }> {
+  if (USE_MOCK) return delay({ accepted: urls.length, queued: urls.length, added: 0, found: 0 }, 300)
+  return (await request.post(
+    `/sources/${id}/articles`,
+    { urls },
+    { timeout: 120000 },
+  )) as { accepted: number; queued: number; added: number; found: number }
+}

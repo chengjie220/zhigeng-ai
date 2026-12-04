@@ -14,6 +14,7 @@ from app.crawlers.wechat_account import (
 from app.database import get_db
 from app.models import Source
 from app.schemas import (
+    SourceArticlesRequest,
     SourceCreateRequest,
     SourceItem,
     SourceProbeResult,
@@ -220,3 +221,44 @@ def sync_single_source(source_id: int, db: Session = Depends(get_db)):
     from app.services.sync import sync_source
 
     return sync_source(db, source)
+
+
+@router.post("/sources/{source_id}/articles")
+def add_source_articles(
+    source_id: int, payload: SourceArticlesRequest, db: Session = Depends(get_db)
+):
+    """给公众号订阅补录文章链接。
+
+    微信不开放公众号历史列表，公开检索又常被限流，所以「自动发现」只能捞到零星几篇；
+    用户从微信里复制几篇推文链接进来，是最确定的一条路。
+    """
+    source = db.get(Source, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="信息源不存在")
+    account = account_name_from(source.url)
+    if not account:
+        raise HTTPException(status_code=400, detail="只有公众号订阅可以补录文章")
+
+    urls: list[str] = []
+    for raw in payload.urls:
+        url = (raw or "").strip()
+        if not url:
+            continue
+        if not is_wechat_article(url):
+            raise HTTPException(status_code=400, detail=f"不是公众号文章链接：{url[:60]}")
+        if url not in urls:
+            urls.append(url)
+    if not urls:
+        raise HTTPException(status_code=400, detail="没有可导入的文章链接")
+
+    accounts = load_accounts()
+    entry = accounts.setdefault(account, {"articles": [], "keywords": []})
+    fresh = [u for u in urls if u not in entry.get("articles", [])]
+    entry["articles"] = fresh + list(entry.get("articles", []))
+    accounts[account] = entry
+    save_accounts(accounts)
+
+    from app.services.sync import sync_source
+
+    stats = sync_source(db, source)
+    return {"accepted": len(urls), "queued": len(fresh), **stats}

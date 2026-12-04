@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
 import {
+  addSourceArticles,
   checkWechatAccount,
   createSource,
   getSources,
@@ -46,6 +47,11 @@ const probeResult = ref<SourceProbeResult | null>(null)
 const formName = ref('')
 const formUrl = ref('')
 const submitting = ref(false)
+/** 补录文章弹窗：微信不开放公众号历史列表，只能把推文链接贴进来 */
+const linkDialog = ref(false)
+const linkSource = ref<SourceItem | null>(null)
+const linkText = ref('')
+const linkSubmitting = ref(false)
 
 /** 公众号订阅模式：只填公众号名 + 关键词 */
 type AccountSuggestionOption = WechatAccountSuggestion & { value: string }
@@ -367,6 +373,39 @@ async function submitAdd() {
   }
 }
 
+function openLinkDialog(s: SourceItem) {
+  linkSource.value = s
+  linkText.value = ''
+  linkDialog.value = true
+}
+
+/** 从整段粘贴文本里挑出公众号文章链接，一行一个也认 */
+function parseArticleLinks(text: string): string[] {
+  const found = (text || '').match(/https?:\/\/mp\.weixin\.qq\.com\/s[^\s"'<>]*/g) ?? []
+  const cleaned = found.map((u) => u.replace(/[)）,.。,;；]+$/, ''))
+  return [...new Set(cleaned)]
+}
+
+async function submitLinks() {
+  if (!linkSource.value) return
+  const urls = parseArticleLinks(linkText.value)
+  if (!urls.length) {
+    ElMessage.warning('没识别到公众号文章链接，请粘贴 mp.weixin.qq.com/s/... 形式的地址')
+    return
+  }
+  linkSubmitting.value = true
+  try {
+    const result = await addSourceArticles(linkSource.value.id, urls)
+    linkDialog.value = false
+    ElMessage.success(`已收录 ${result.queued} 篇，新增 ${result.added} 条通知`)
+    await load()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '导入失败，请稍后重试')
+  } finally {
+    linkSubmitting.value = false
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -419,6 +458,14 @@ onMounted(load)
             </div>
           </div>
           <div class="source-types">{{ s.content_types }}</div>
+          <button
+            v-if="s.url.startsWith('wechat-account://')"
+            type="button"
+            class="link-add"
+            @click="openLinkDialog(s)"
+          >
+            + 补录文章
+          </button>
           <a
             v-if="!s.url.startsWith('wechat-account://')"
             class="source-url"
@@ -547,6 +594,22 @@ onMounted(load)
         <el-button type="primary" :loading="submitting" @click="submitAdd">确认添加</el-button>
       </template>
     </el-dialog>
+
+    <el-dialog v-model="linkDialog" title="补录文章" width="560px">
+      <p class="link-tip">
+        微信不开放公众号历史列表，自动发现只能捞到零星几篇。把要监控的推文链接粘进来，一行一个即可。
+      </p>
+      <el-input
+        v-model="linkText"
+        type="textarea"
+        :rows="6"
+        placeholder="https://mp.weixin.qq.com/s/..."
+      />
+      <template #footer>
+        <el-button @click="linkDialog = false">取消</el-button>
+        <el-button type="primary" :loading="linkSubmitting" @click="submitLinks">导入并同步</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -658,6 +721,26 @@ onMounted(load)
 .source-url {
   font-size: 13px;
   word-break: break-all;
+}
+/* 公众号卡片上的补录入口：长得像链接，不抢主操作 */
+.link-add {
+  align-self: flex-start;
+  margin-top: 6px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--zg-primary, #2f7d5d);
+  font-size: 13px;
+  cursor: pointer;
+}
+.link-add:hover {
+  text-decoration: underline;
+}
+.link-tip {
+  margin: 0 0 10px;
+  color: var(--zg-text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
 }
 .result-list {
   display: flex;

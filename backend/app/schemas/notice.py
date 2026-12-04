@@ -81,6 +81,12 @@ class SourceCreateRequest(BaseModel):
     seed_url: str = ""
 
 
+class SourceArticlesRequest(BaseModel):
+    """给已有的公众号来源补录文章链接（微信不开放历史列表，只能手工补）。"""
+
+    urls: list[str] = []
+
+
 class WechatArticleCandidate(BaseModel):
     url: str
     title: str

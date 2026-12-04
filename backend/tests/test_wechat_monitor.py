@@ -249,3 +249,58 @@ def test_live_search_failure_keeps_catalog(client, monkeypatch):
         "/api/v1/sources/wechat/suggest", params={"q": "成都", "live": True}
     ).json()
     assert any(item["name"] == "成都大学" for item in items)
+
+
+def _account_source(client, name: str) -> int:
+    resp = client.post(
+        "/api/v1/sources",
+        json={"name": "", "url": "", "account_name": name, "verified": True},
+    )
+    assert resp.status_code == 201, resp.text
+    return resp.json()["id"]
+
+
+def test_补录文章链接会去重并立即同步(client, db, monkeypatch):
+    """微信不开放历史列表，用户贴进来的链接必须立刻进清单并触发同步。"""
+    from app.services import sync as sync_module
+
+    source_id = _account_source(client, "补录测试号")
+    called: dict[str, int] = {}
+
+    def fake_sync(db_, source):
+        called["id"] = source.id
+        return {"found": 1, "added": 1, "updated": 0, "error": None}
+
+    monkeypatch.setattr(sync_module, "sync_source", fake_sync)
+
+    resp = client.post(
+        f"/api/v1/sources/{source_id}/articles",
+        json={
+            "urls": [
+                "https://mp.weixin.qq.com/s/AAA",
+                "https://mp.weixin.qq.com/s/AAA",
+                "https://mp.weixin.qq.com/s/BBB",
+            ]
+        },
+    )
+
+    assert resp.status_code == 200, resp.text
+    body = resp.json()
+    assert body["accepted"] == 2  # 同一条链接只收一次
+    assert body["queued"] == 2
+    assert called["id"] == source_id
+    assert wa.load_accounts()["补录测试号"]["articles"] == [
+        "https://mp.weixin.qq.com/s/AAA",
+        "https://mp.weixin.qq.com/s/BBB",
+    ]
+
+
+def test_补录时非公众号链接直接拒绝(client, db):
+    source_id = _account_source(client, "补录测试号2")
+
+    resp = client.post(
+        f"/api/v1/sources/{source_id}/articles",
+        json={"urls": ["https://www.cdu.edu.cn/index/tzgg.htm"]},
+    )
+
+    assert resp.status_code == 400
