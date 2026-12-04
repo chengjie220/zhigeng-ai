@@ -49,6 +49,22 @@ def _sync_loop(delay: float = 0) -> None:
         time.sleep(interval)
 
 
+def _notice_count() -> int:
+    """当前库里的通知条数；查不到就当作 0，交给同步去补。"""
+    from sqlalchemy import func, select
+
+    from app.database import SessionLocal
+    from app.models import Notice
+
+    db = SessionLocal()
+    try:
+        return db.execute(select(func.count(Notice.id))).scalar_one()
+    except Exception:  # noqa: BLE001 —— 统计失败不该影响启动
+        return 0
+    finally:
+        db.close()
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
     # 建表/补列失败也不该让整个服务起不来：先把端口占住，接口再报错才可诊断
@@ -56,8 +72,25 @@ async def lifespan(_: FastAPI):
         init_db()
     except Exception as exc:  # noqa: BLE001
         print(f"[startup] init_db failed: {exc}")
+
+    # 容器重建后库可能是空的：先用随包快照补回来，用户打开就有内容
+    try:
+        from app.database import SessionLocal
+        from app.services.snapshot import restore_if_empty
+
+        db = SessionLocal()
+        try:
+            restore_if_empty(db)
+        finally:
+            db.close()
+    except Exception as exc:  # noqa: BLE001 —— 恢复失败就退回「等采集」
+        print(f"[startup] snapshot restore failed: {exc}")
+
     if get_settings().sync_interval_hours > 0:
-        threading.Thread(target=_sync_loop, args=(20,), daemon=True, name="zhigeng-sync").start()
+        # 库是空的（容器重建、数据库文件没带过来）就立刻采集，
+        # 否则用户打开页面会看到「一条都没有」，要等半分钟才慢慢有内容。
+        delay = 2 if _notice_count() == 0 else 20
+        threading.Thread(target=_sync_loop, args=(delay,), daemon=True, name="zhigeng-sync").start()
     yield
 
 
