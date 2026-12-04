@@ -1,27 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
 import {
-  addSourceArticles,
-  checkWechatAccount,
   createSource,
   deleteSource,
   getSources,
   probeSourceUrl,
-  resolveWechatArticle,
   searchSourceSites,
-  suggestWechatAccounts,
-  syncSource,
 } from '@/api/sources'
-import { checkWechatNow } from '@/api/push'
-import type {
-  SourceItem,
-  SourceProbeResult,
-  SourceSearchResult,
-  WechatAccountCheckResult,
-  WechatAccountSuggestion,
-} from '@/types/notice'
+import type { SourceItem, SourceProbeResult, SourceSearchResult } from '@/types/notice'
 import {
   addSourceToSubscription,
   getSelectedSourceIds,
@@ -38,7 +26,7 @@ const subscribedMap = ref<Record<number, boolean>>({})
 
 /** 添加信息源弹窗 */
 const dialogVisible = ref(false)
-const activeTab = ref<'search' | 'url' | 'wechat'>('search')
+const activeTab = ref<'search' | 'url'>('search')
 const keyword = ref('')
 const searchResults = ref<SourceSearchResult[]>([])
 const searching = ref(false)
@@ -49,27 +37,6 @@ const probeResult = ref<SourceProbeResult | null>(null)
 const formName = ref('')
 const formUrl = ref('')
 const submitting = ref(false)
-/** 补录文章弹窗：微信不开放公众号历史列表，只能把推文链接贴进来 */
-const linkDialog = ref(false)
-const linkSource = ref<SourceItem | null>(null)
-const linkText = ref('')
-const linkSubmitting = ref(false)
-
-/** 公众号订阅模式：只填公众号名 + 关键词 */
-type AccountSuggestionOption = WechatAccountSuggestion & { value: string }
-const accountName = ref('')
-const accountKeywords = ref<string[]>(['竞赛', '公示'])
-const customKeyword = ref('')
-const accountSuggestions = ref<WechatAccountSuggestion[]>([])
-const accountCheck = ref<WechatAccountCheckResult | null>(null)
-const checkingAccount = ref(false)
-const liveSearching = ref(false)
-/** 粘贴链接识别出来的那篇文章：跟着订阅一起入库 */
-const seedUrl = ref('')
-const seedAccount = ref('')
-const WECHAT_KEYWORDS = ['竞赛', '公示', '考试', '招聘', '活动', '讲座']
-const accountLink = computed(() => `wechat-account://${accountName.value.trim()}`)
-const checkingNow = ref(false)
 
 async function load() {
   loading.value = true
@@ -80,7 +47,7 @@ async function load() {
     for (const s of sources.value) map[s.id] = isSourceSubscribed(s.id)
     subscribedMap.value = map
   } catch {
-    error.value = '信息源加载失败，请稍后重试'
+    error.value = '无法连接后端接口，请确认服务已启动'
   } finally {
     loading.value = false
   }
@@ -134,166 +101,6 @@ async function onRemove(s: SourceItem) {
   }
 }
 
-function effectiveKeywords(): string[] {
-  const extra = customKeyword.value
-    .split(/[,，、]/)
-    .map((s) => s.trim())
-    .filter(Boolean)
-  return [...new Set([...accountKeywords.value, ...extra])]
-}
-
-async function loadAccountSuggestions() {
-  try {
-    accountSuggestions.value = await suggestWechatAccounts()
-  } catch {
-    accountSuggestions.value = []
-  }
-}
-
-function localMatches(query: string): AccountSuggestionOption[] {
-  const q = query.trim().toLowerCase()
-  return accountSuggestions.value
-    .filter(
-      (s) =>
-        !q || s.name.toLowerCase().includes(q) || (s.category || '').toLowerCase().includes(q),
-    )
-    .map((s) => ({ ...s, value: s.name }))
-}
-
-/** 输入即联网：先给本地已核实候选，再异步补上实时检索结果 */
-let liveSeq = 0
-function queryAccountSuggestions(query: string, cb: (items: AccountSuggestionOption[]) => void) {
-  const local = localMatches(query)
-  cb(local)
-  const q = query.trim()
-  if (q.length < 2 || /^https?:\/\//i.test(q)) {
-    liveSearching.value = false
-    return
-  }
-  void runLiveSuggest(q, cb, local)
-}
-
-async function runLiveSuggest(
-  q: string,
-  cb: (items: AccountSuggestionOption[]) => void,
-  local: AccountSuggestionOption[],
-) {
-  const seq = ++liveSeq
-  liveSearching.value = true
-  try {
-    const result = await suggestWechatAccounts(q, true)
-    if (seq !== liveSeq) return
-    const seen = new Set<string>()
-    const merged: AccountSuggestionOption[] = []
-    for (const item of result) {
-      const key = item.name.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      merged.push({ ...item, value: item.name })
-    }
-    // 本地候选可能比检索结果更全（例如已订阅但没被检索到），补在后面
-    for (const item of local) {
-      const key = item.name.toLowerCase()
-      if (seen.has(key)) continue
-      seen.add(key)
-      merged.push(item)
-    }
-    cb(merged)
-  } catch {
-    // 联网检索失败时保留本地候选，不打断输入
-  } finally {
-    if (seq === liveSeq) liveSearching.value = false
-  }
-}
-
-let resolvingUrl = ''
-async function onAccountInput(value: string) {
-  accountCheck.value = null
-  const text = (value || '').trim()
-  // 直接粘贴该号任意一篇推文链接：抓页面读真实账号名，不依赖搜索引擎
-  if (!/^https?:\/\//i.test(text) || !text.includes('mp.weixin.qq.com')) return
-  if (text === resolvingUrl) return
-  resolvingUrl = text
-  try {
-    const result = await resolveWechatArticle(text)
-    if (accountName.value.trim() !== text) return
-    if (result.ok && result.account) {
-      accountName.value = result.account
-      seedUrl.value = text
-      seedAccount.value = result.account
-      accountCheck.value = {
-        name: result.account,
-        exists: true,
-        matched: result.account,
-        source: '文章链接',
-        reason: '',
-      }
-    } else if (result.reason) {
-      resolvingUrl = ''
-      ElMessage.warning(result.reason)
-    }
-  } catch {
-    resolvingUrl = ''
-    ElMessage.warning('文章读取失败，请检查链接')
-  }
-}
-
-function onAccountSelect(item: AccountSuggestionOption) {
-  accountName.value = item.name
-  if (item.subscribed) {
-    ElMessage.warning('这个公众号已经在信息源列表中')
-  }
-  accountCheck.value = item.verified
-    ? {
-        name: item.name,
-        exists: true,
-        matched: item.name,
-        source: item.source === 'live' ? '实时检索' : '目录',
-        reason: '',
-      }
-    : null
-}
-
-async function verifyAccount(): Promise<boolean> {
-  const name = accountName.value.trim()
-  if (!name) {
-    ElMessage.warning('请先填写公众号名称')
-    return false
-  }
-  checkingAccount.value = true
-  try {
-    const result = await checkWechatAccount(name)
-    accountCheck.value = result
-    if (!result.exists) ElMessage.error(result.reason || '未找到这个公众号')
-    return result.exists
-  } catch {
-    accountCheck.value = {
-      name,
-      exists: false,
-      matched: '',
-      source: '',
-      reason: '校验失败，请稍后重试',
-    }
-    ElMessage.warning('校验失败，请稍后重试')
-    return false
-  } finally {
-    checkingAccount.value = false
-  }
-}
-
-async function runCheckNow() {
-  checkingNow.value = true
-  try {
-    const result = await checkWechatNow()
-    await load()
-    ElMessage.success(result.new ? `发现 ${result.new} 条新推文` : '已检查，暂无新推文')
-  } catch {
-    ElMessage.warning('检查失败，请稍后重试')
-  } finally {
-    checkingNow.value = false
-  }
-}
-
 function openAdd() {
   dialogVisible.value = true
   activeTab.value = 'search'
@@ -304,13 +111,6 @@ function openAdd() {
   probeResult.value = null
   formName.value = ''
   formUrl.value = ''
-  accountName.value = ''
-  accountKeywords.value = ['竞赛', '公示']
-  customKeyword.value = ''
-  accountCheck.value = null
-  seedUrl.value = ''
-  seedAccount.value = ''
-  void loadAccountSuggestions()
 }
 
 async function runSearch() {
@@ -354,90 +154,28 @@ async function runProbe(url = urlInput.value) {
 }
 
 async function submitAdd() {
-  const isAccount = activeTab.value === 'wechat'
-  if (isAccount && !accountName.value.trim()) {
-    ElMessage.warning('请填写公众号名称')
-    return
-  }
-  if (
-    isAccount &&
-    (!accountCheck.value?.exists || accountCheck.value.name !== accountName.value.trim())
-  ) {
-    const ok = await verifyAccount()
-    if (!ok) return
-  }
-  if (!isAccount && (!formName.value.trim() || !formUrl.value.trim())) {
+  if (!formName.value.trim() || !formUrl.value.trim()) {
     ElMessage.warning('请填写信息源名称和网址')
     return
   }
   submitting.value = true
   try {
-    const keywords = isAccount ? effectiveKeywords() : []
-    const seed =
-      isAccount && seedAccount.value && seedAccount.value === accountName.value.trim()
-        ? seedUrl.value
-        : ''
     const created = await createSource({
-      name: isAccount ? accountName.value.trim() : formName.value.trim(),
-      url: isAccount ? accountLink.value : formUrl.value.trim(),
-      content_types: isAccount ? '公众号' : '自定义来源',
-      account_name: isAccount ? accountName.value.trim() : '',
-      keywords,
-      monitor: true,
-      verified: isAccount,
-      seed_url: seed,
+      name: formName.value.trim(),
+      url: formUrl.value.trim(),
+      content_types: '自定义来源',
     })
     sources.value = [...sources.value, created]
     // 存过订阅清单的用户要让新来源进清单，否则首页整站把它过滤掉
     addSourceToSubscription(created.id)
     subscribedMap.value = { ...subscribedMap.value, [created.id]: true }
     dialogVisible.value = false
-    ElMessage.success(isAccount ? '已订阅并开始监控，正在同步文章' : '已添加信息源')
-    if (isAccount) {
-      void loadAccountSuggestions()
-      // 后台立刻拉一次，不用等 5 分钟一轮的定时复查
-      void syncSource(created.id)
-        .then(() => load())
-        .catch(() => undefined)
-    }
+    ElMessage.success('已添加信息源')
   } catch (e) {
     const message = e instanceof Error ? e.message : '添加失败，请稍后重试'
     ElMessage.error(message)
   } finally {
     submitting.value = false
-  }
-}
-
-function openLinkDialog(s: SourceItem) {
-  linkSource.value = s
-  linkText.value = ''
-  linkDialog.value = true
-}
-
-/** 从整段粘贴文本里挑出公众号文章链接，一行一个也认 */
-function parseArticleLinks(text: string): string[] {
-  const found = (text || '').match(/https?:\/\/mp\.weixin\.qq\.com\/s[^\s"'<>]*/g) ?? []
-  const cleaned = found.map((u) => u.replace(/[)）,.。,;；]+$/, ''))
-  return [...new Set(cleaned)]
-}
-
-async function submitLinks() {
-  if (!linkSource.value) return
-  const urls = parseArticleLinks(linkText.value)
-  if (!urls.length) {
-    ElMessage.warning('没识别到公众号文章链接，请粘贴 mp.weixin.qq.com/s/... 形式的地址')
-    return
-  }
-  linkSubmitting.value = true
-  try {
-    const result = await addSourceArticles(linkSource.value.id, urls)
-    linkDialog.value = false
-    ElMessage.success(`已收录 ${result.queued} 篇，新增 ${result.added} 条通知`)
-    await load()
-  } catch (e) {
-    ElMessage.error(e instanceof Error ? e.message : '导入失败，请稍后重试')
-  } finally {
-    linkSubmitting.value = false
   }
 }
 
@@ -449,7 +187,6 @@ onMounted(load)
     <div class="page-head source-page-head">
       <h1>信息源管理</h1>
       <div class="head-actions">
-        <el-button :loading="checkingNow" @click="runCheckNow">检查公众号更新</el-button>
         <el-button type="primary" @click="openAdd">+ 添加信息源</el-button>
       </div>
     </div>
@@ -497,28 +234,13 @@ onMounted(load)
             <span class="source-count">{{ s.notice_count || 0 }} 条通知</span>
           </div>
           <div class="source-foot">
-            <button
-              v-if="s.url.startsWith('wechat-account://')"
-              type="button"
-              class="link-add"
-              @click="openLinkDialog(s)"
-            >
-              + 补录文章
-            </button>
-            <a
-              v-else
-              class="source-url"
-              :href="s.url"
-              target="_blank"
-              rel="noopener"
-            >
+            <a class="source-url" :href="s.url" target="_blank" rel="noopener">
               {{ s.url }} ↗
             </a>
             <button type="button" class="link-remove" @click="onRemove(s)">移除</button>
           </div>
         </div>
       </div>
-
     </template>
 
     <el-dialog v-model="dialogVisible" title="添加信息源" width="720px" class="add-dialog">
@@ -571,55 +293,9 @@ onMounted(load)
             </ul>
           </div>
         </el-tab-pane>
-
-        <el-tab-pane label="公众号订阅" name="wechat">
-          <el-autocomplete
-            v-model="accountName"
-            class="account-input"
-            :fetch-suggestions="queryAccountSuggestions"
-            :debounce="400"
-            placeholder="输入公众号名称，边打边联网搜索"
-            clearable
-            @select="onAccountSelect"
-            @input="onAccountInput"
-          >
-            <template #default="{ item }">
-              <div class="suggest-row">
-                <span class="suggest-name">{{ item.value }}</span>
-                <span v-if="item.category" class="suggest-category">{{ item.category }}</span>
-              </div>
-              <div v-if="item.source === 'live' && item.hint" class="suggest-hint">
-                {{ item.hint }}
-              </div>
-            </template>
-            <template #append>
-              <el-button :loading="checkingAccount" @click="verifyAccount">验证</el-button>
-            </template>
-          </el-autocomplete>
-          <div v-if="liveSearching" class="live-tip">正在联网检索公众号…</div>
-          <div
-            v-if="accountCheck"
-            class="account-check"
-            :class="{ bad: !accountCheck.exists }"
-          >
-            <template v-if="accountCheck.exists">✓ 已确认：{{ accountCheck.matched || accountCheck.name }}</template>
-            <template v-else>{{ accountCheck.reason || '未找到这个公众号' }}</template>
-          </div>
-          <div class="keyword-block">
-            <span class="keyword-label">关键词</span>
-            <el-checkbox-group v-model="accountKeywords">
-              <el-checkbox v-for="kw in WECHAT_KEYWORDS" :key="kw" :value="kw" :label="kw" />
-            </el-checkbox-group>
-            <el-input
-              v-model="customKeyword"
-              class="keyword-custom"
-              placeholder="其他关键词，逗号分隔"
-            />
-          </div>
-        </el-tab-pane>
       </el-tabs>
 
-      <div v-if="activeTab !== 'wechat'" class="add-form">
+      <div class="add-form">
         <div class="form-row">
           <label>信息源名称</label>
           <el-input v-model="formName" placeholder="例如：教务处 · 通知公告" />
@@ -633,22 +309,6 @@ onMounted(load)
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitting" @click="submitAdd">确认添加</el-button>
-      </template>
-    </el-dialog>
-
-    <el-dialog v-model="linkDialog" title="补录文章" width="560px">
-      <p class="link-tip">
-        微信不开放公众号历史列表，自动发现只能捞到零星几篇。把要监控的推文链接粘进来，一行一个即可。
-      </p>
-      <el-input
-        v-model="linkText"
-        type="textarea"
-        :rows="6"
-        placeholder="https://mp.weixin.qq.com/s/..."
-      />
-      <template #footer>
-        <el-button @click="linkDialog = false">取消</el-button>
-        <el-button type="primary" :loading="linkSubmitting" @click="submitLinks">导入并同步</el-button>
       </template>
     </el-dialog>
   </div>
@@ -668,56 +328,6 @@ onMounted(load)
   display: flex;
   gap: 8px;
   align-items: center;
-}
-.account-input {
-  width: 100%;
-}
-.suggest-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-.suggest-name {
-  font-size: 14px;
-}
-.suggest-category {
-  flex: none;
-  font-size: 12px;
-  color: var(--zg-text-secondary);
-}
-.suggest-hint {
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--zg-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.live-tip {
-  margin-top: 6px;
-  font-size: 12.5px;
-  color: var(--zg-text-secondary);
-}
-.account-check {
-  margin-top: 8px;
-  font-size: 13px;
-  color: #2f8f5b;
-}
-.account-check.bad {
-  color: #c45656;
-}
-.keyword-block {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  margin-top: 14px;
-}
-.keyword-label {
-  font-size: 13px;
-  color: var(--zg-text-secondary);
-}
-.keyword-custom {
-  max-width: 320px;
 }
 .source-grid {
   display: grid;
@@ -768,7 +378,7 @@ onMounted(load)
   font-size: 12px;
   white-space: nowrap;
 }
-/* 卡片底部操作行：左边原文/补录，右边移除，URL 过长时省略 */
+/* 卡片底部操作行：左边原文链接，右边移除，URL 过长时省略 */
 .source-foot {
   display: flex;
   align-items: center;
@@ -788,19 +398,6 @@ onMounted(load)
   font-size: 13px;
   word-break: break-all;
 }
-/* 公众号卡片上的补录入口：长得像链接，不抢主操作 */
-.link-add {
-  flex: none;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--zg-primary, #2f7d5d);
-  font-size: 13px;
-  cursor: pointer;
-}
-.link-add:hover {
-  text-decoration: underline;
-}
 /* 移除入口：默认淡红，悬停加重，避免和主操作抢视线 */
 .link-remove {
   flex: none;
@@ -818,12 +415,6 @@ onMounted(load)
 .link-remove:hover {
   opacity: 1;
   background: #fdeeee;
-}
-.link-tip {
-  margin: 0 0 10px;
-  color: var(--zg-text-secondary);
-  font-size: 13px;
-  line-height: 1.6;
 }
 .result-list {
   display: flex;

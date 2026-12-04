@@ -1,5 +1,4 @@
 """移除信息源：连带清理通知、返回删除条数、摘掉公众号账号清单。"""
-from app.api import sources as sources_api
 from app.database import SessionLocal
 from app.models import Notice, Source
 
@@ -73,24 +72,3 @@ def test_source_list_reports_notice_count(client):
     items = client.get("/api/v1/sources").json()
     target = next(s for s in items if s["id"] == sid)
     assert target["notice_count"] == 2
-
-
-def test_delete_wechat_account_source_clears_catalog(client, monkeypatch):
-    account = "测试公众号"
-    catalog = {account: {"articles": ["https://mp.weixin.qq.com/s/abc"], "keywords": ["竞赛"]}}
-    monkeypatch.setattr(sources_api, "load_accounts", lambda: dict(catalog))
-    saved = {}
-    monkeypatch.setattr(
-        sources_api, "save_accounts", lambda data: saved.update({"data": data})
-    )
-
-    sid = _add_source(
-        name=account,
-        url=f"wechat-account://{account}",
-        parser_key="wechat_account",
-        content_types="公众号 · 定时复查新推文",
-    )
-    resp = client.delete(f"/api/v1/sources/{sid}")
-    assert resp.status_code == 200
-    # 账号清单里要摘掉，否则候选列表与定时复查还会带上它
-    assert account not in saved["data"]

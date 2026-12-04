@@ -52,10 +52,6 @@ export interface SourceItem {
   enabled: boolean
   /** 用户自行添加的来源 */
   is_custom?: boolean
-  /** 公众号账号源：后台定时复查新推文 */
-  monitor?: boolean
-  /** 公众号订阅的关键词 */
-  keywords?: string[]
   /** 该来源下已采集的通知条数 */
   notice_count?: number
 }
@@ -81,72 +77,6 @@ export interface SourceCreatePayload {
   name: string
   url: string
   content_types?: string
-  /** 公众号订阅模式：只传名称和关键词，不传文章链接 */
-  account_name?: string
-  keywords?: string[]
-  monitor?: boolean
-  /** 公众号已通过存在性校验 */
-  verified?: boolean
-  /** 粘贴的那篇推文，作为该号第一篇文章入库 */
-  seed_url?: string
-}
-
-/** 公开检索到的公众号文章候选 */
-export interface WechatArticleCandidate {
-  url: string
-  title: string
-  published_at: string
-  account: string
-  matched: string
-  known: boolean
-}
-
-export interface WechatDiscoverResult {
-  account: string
-  keywords: string[]
-  ok: boolean
-  reason: string
-  articles: WechatArticleCandidate[]
-}
-
-/** 公众号输入框推荐 */
-export interface WechatAccountSuggestion {
-  name: string
-  verified: boolean
-  subscribed: boolean
-  category: string
-  /** 候选来源：live=本次实时联网检索，catalog=已核实目录 */
-  source?: string
-  /** 实时检索命中的文章标题，用于提示为什么推荐它 */
-  hint?: string
-}
-
-/** 公众号存在性校验 */
-export interface WechatAccountCheckResult {
-  name: string
-  exists: boolean
-  matched: string
-  source: string
-  reason: string
-}
-
-export interface WechatResolveResult {
-  ok: boolean
-  account: string
-  title: string
-  reason: string
-}
-
-/** 站内推送：公众号发现新推文时生成 */
-export interface PushEventItem {
-  id: number
-  notice_id: number | null
-  source_id: number | null
-  title: string
-  category: string
-  message: string
-  created_at: string
-  is_read: boolean
 }
 
 /** 通知列表响应结构 */

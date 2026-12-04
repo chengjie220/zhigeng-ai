@@ -1,12 +1,8 @@
 import type {
   NoticeDetail,
-  PushEventItem,
   SourceItem,
   SourceProbeResult,
   SourceSearchResult,
-  WechatAccountCheckResult,
-  WechatAccountSuggestion,
-  WechatDiscoverResult,
 } from '@/types/notice'
 
 /**
@@ -102,7 +98,7 @@ export function mockProbeSource(url: string): SourceProbeResult {
     return {
       ok: true,
       name: '成都大学附属小学 · 招聘公告',
-      reason: '识别到微信公众号文章，将作为单篇来源采集；按公众号订阅请切换到「公众号订阅」',
+      reason: '识别到微信公众号文章，将作为单篇来源采集',
       sample_count: 1,
       samples: ['2026年成都大学附属小学公开招聘教师公告'],
     }
@@ -730,79 +726,3 @@ export const mockNotices: NoticeDetail[] = [
       '2026年11月24日',
   },
 ]
-
-/** Mock：按公众号名 + 关键词公开检索到的文章候选 */
-export function mockDiscoverWechat(name: string, keywords: string[]): WechatDiscoverResult {
-  const account = name.trim()
-  const matched = keywords.find((k) => /竞赛|比赛|公示|名单|讲座|考试|招聘/.test(k)) || '竞赛'
-  return {
-    account,
-    keywords,
-    ok: true,
-    reason: `公开检索到 2 篇匹配文章（示例数据）。真实模式会定时复查已收录的推文。`,
-    articles: [
-      {
-        url: 'https://mp.weixin.qq.com/s/mock-a',
-        title: `${account}：2026 年学科竞赛报名通知`,
-        published_at: '2026-11-28',
-        account,
-        matched,
-        known: false,
-      },
-      {
-        url: 'https://mp.weixin.qq.com/s/mock-b',
-        title: `${account}：竞赛获奖名单公示`,
-        published_at: '2026-11-20',
-        account,
-        matched: keywords.includes('公示') ? '公示' : matched,
-        known: true,
-      },
-    ],
-  }
-}
-
-/** Mock：公众号输入框推荐 */
-export const mockWechatSuggestions: WechatAccountSuggestion[] = [
-  { name: '成都大学', verified: true, subscribed: false, category: '校园' },
-  { name: '成都大学财务处', verified: true, subscribed: false, category: '校园' },
-  { name: '成大球知道', verified: true, subscribed: false, category: '校园' },
-  { name: 'cdu学长科创工作室', verified: true, subscribed: false, category: '校园' },
-  { name: '学信网', verified: true, subscribed: false, category: '升学考研' },
-  { name: '研招网资讯', verified: true, subscribed: false, category: '升学考研' },
-  { name: '四川省教育考试院', verified: true, subscribed: false, category: '升学考试' },
-  { name: '四川教育发布', verified: true, subscribed: false, category: '教育政策' },
-  { name: '四川人社', verified: true, subscribed: false, category: '考公考编' },
-  { name: '成都发布', verified: true, subscribed: false, category: '就业招聘' },
-  { name: '金牛人社', verified: true, subscribed: false, category: '就业招聘' },
-  { name: '电子商务三创赛', verified: true, subscribed: false, category: '竞赛' },
-  { name: '青知活动', verified: true, subscribed: false, category: '竞赛' },
-]
-
-/** Mock：公众号存在性校验 */
-export function mockCheckWechatAccount(name: string): WechatAccountCheckResult {
-  const account = name.trim()
-  const found = mockWechatSuggestions.find((s) => s.name === account)
-  return {
-    name: account,
-    exists: Boolean(found),
-    matched: found?.name ?? '',
-    source: found ? '推荐' : '',
-    reason: found ? '' : '未找到可核实的公开文章，请从推荐中选择或检查名称',
-  }
-}
-
-/** Mock：公众号新推文推送事件 */
-export const mockPushes: PushEventItem[] = [
-  {
-    id: 1,
-    notice_id: 18,
-    source_id: 5,
-    title: '【示例】图书馆数据库检索培训讲座开讲通知',
-    category: '讲座',
-    message: 'cdu学长科创工作室 发布了新推文',
-    created_at: '12-03 18:30',
-    is_read: false,
-  },
-]
-
-
