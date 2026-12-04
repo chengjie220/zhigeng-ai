@@ -79,6 +79,17 @@ export function addSourceToSubscription(id: number): void {
   setSelectedSourceIds([...current, id].sort((a, b) => a - b))
 }
 
+/**
+ * 来源被删除后，把它从订阅清单里摘掉。
+ * 不清理的话，localStorage 里会留一个永远不存在的 ID；
+ * 之后通过「取消全部 → 加回来」的一些路径会让首页误以为还有筛选条件。
+ */
+export function removeSourceFromSubscription(id: number): void {
+  const current = getSelectedSourceIds()
+  if (current === null || !current.includes(id)) return
+  setSelectedSourceIds(current.filter((n) => n !== id))
+}
+
 const REPAIR_KEY = 'zhigeng_source_repair'
 const REPAIR_VERSION = 'v1'
 

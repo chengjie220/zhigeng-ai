@@ -139,3 +139,16 @@ export async function addSourceArticles(
     { timeout: 120000 },
   )) as { accepted: number; queued: number; added: number; found: number }
 }
+
+/** 移除信息源：后端会连同该来源已采集的通知一起删除 */
+export async function deleteSource(
+  id: number,
+): Promise<{ deleted: boolean; id: number; name: string; notices: number }> {
+  if (USE_MOCK) return delay({ deleted: true, id, name: '', notices: 0 }, 300)
+  return (await request.delete(`/sources/${id}`, { timeout: 60000 })) as {
+    deleted: boolean
+    id: number
+    name: string
+    notices: number
+  }
+}

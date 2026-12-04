@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
 import {
   addSourceArticles,
   checkWechatAccount,
   createSource,
+  deleteSource,
   getSources,
   probeSourceUrl,
   resolveWechatArticle,
@@ -25,6 +26,7 @@ import {
   addSourceToSubscription,
   getSelectedSourceIds,
   isSourceSubscribed,
+  removeSourceFromSubscription,
   toggleSourceId,
 } from '@/utils/sourcePrefs'
 
@@ -97,6 +99,39 @@ function onToggle(id: number, val: boolean) {
     ElMessage.warning('已取消全部订阅，首页将没有内容可展示')
   }
   void val
+}
+
+/**
+ * 移除信息源。后端会把该来源已采集的通知一并删除，
+ * 所以确认框里必须把条数写清楚，不能让用户以为只是从列表里藏起来。
+ */
+async function onRemove(s: SourceItem) {
+  const count = s.notice_count || 0
+  const detail = count
+    ? `「${s.name}」及其 ${count} 条通知会被删除，删除后无法恢复。`
+    : `「${s.name}」会被删除，删除后无法恢复。`
+  try {
+    await ElMessageBox.confirm(detail, '移除信息源', {
+      type: 'warning',
+      confirmButtonText: '确认移除',
+      cancelButtonText: '取消',
+      confirmButtonClass: 'el-button--danger',
+    })
+  } catch {
+    return
+  }
+  try {
+    const result = await deleteSource(s.id)
+    removeSourceFromSubscription(s.id)
+    await load()
+    ElMessage.success(
+      result.notices
+        ? `已移除「${result.name}」，同时删除 ${result.notices} 条通知`
+        : `已移除「${result.name}」`,
+    )
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '移除失败，请稍后重试')
+  }
 }
 
 function effectiveKeywords(): string[] {
@@ -457,24 +492,30 @@ onMounted(load)
               />
             </div>
           </div>
-          <div class="source-types">{{ s.content_types }}</div>
-          <button
-            v-if="s.url.startsWith('wechat-account://')"
-            type="button"
-            class="link-add"
-            @click="openLinkDialog(s)"
-          >
-            + 补录文章
-          </button>
-          <a
-            v-if="!s.url.startsWith('wechat-account://')"
-            class="source-url"
-            :href="s.url"
-            target="_blank"
-            rel="noopener"
-          >
-            {{ s.url }} ↗
-          </a>
+          <div class="source-types">
+            {{ s.content_types }}
+            <span class="source-count">{{ s.notice_count || 0 }} 条通知</span>
+          </div>
+          <div class="source-foot">
+            <button
+              v-if="s.url.startsWith('wechat-account://')"
+              type="button"
+              class="link-add"
+              @click="openLinkDialog(s)"
+            >
+              + 补录文章
+            </button>
+            <a
+              v-else
+              class="source-url"
+              :href="s.url"
+              target="_blank"
+              rel="noopener"
+            >
+              {{ s.url }} ↗
+            </a>
+            <button type="button" class="link-remove" @click="onRemove(s)">移除</button>
+          </div>
         </div>
       </div>
 
@@ -718,14 +759,38 @@ onMounted(load)
   color: var(--zg-text-secondary);
   font-size: 13px;
 }
+.source-count {
+  margin-left: 8px;
+  padding: 1px 7px;
+  border-radius: 9px;
+  background: var(--zg-fill, #f2f4f3);
+  color: var(--zg-text-secondary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+/* 卡片底部操作行：左边原文/补录，右边移除，URL 过长时省略 */
+.source-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 2px;
+  min-width: 0;
+}
+.source-foot .source-url {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .source-url {
   font-size: 13px;
   word-break: break-all;
 }
 /* 公众号卡片上的补录入口：长得像链接，不抢主操作 */
 .link-add {
-  align-self: flex-start;
-  margin-top: 6px;
+  flex: none;
   padding: 0;
   border: 0;
   background: none;
@@ -735,6 +800,24 @@ onMounted(load)
 }
 .link-add:hover {
   text-decoration: underline;
+}
+/* 移除入口：默认淡红，悬停加重，避免和主操作抢视线 */
+.link-remove {
+  flex: none;
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  color: #b45b5b;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0.75;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.link-remove:hover {
+  opacity: 1;
+  background: #fdeeee;
 }
 .link-tip {
   margin: 0 0 10px;

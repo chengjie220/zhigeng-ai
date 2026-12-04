@@ -1,6 +1,6 @@
-"""信息源查询、发现与自定义添加 API。"""
+"""信息源查询、发现、添加与移除 API。"""
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 from urllib.parse import urlparse
 
@@ -12,7 +12,7 @@ from app.crawlers.wechat_account import (
     save_accounts,
 )
 from app.database import get_db
-from app.models import Source
+from app.models import Notice, Source
 from app.schemas import (
     SourceArticlesRequest,
     SourceCreateRequest,
@@ -36,7 +36,7 @@ from app.services.wechat_live import remember_account, resolve_article
 router = APIRouter()
 
 
-def _to_item(s: Source) -> SourceItem:
+def _to_item(s: Source, notice_count: int = 0) -> SourceItem:
     return SourceItem(
         id=s.id,
         name=s.name,
@@ -46,6 +46,7 @@ def _to_item(s: Source) -> SourceItem:
         enabled=s.enabled,
         is_custom=bool(s.is_custom),
         monitor=bool(s.monitor),
+        notice_count=notice_count,
         keywords=(
             load_accounts().get(account_name_from(s.url), {}).get("keywords", [])
             if s.parser_key == "wechat_account"
@@ -57,7 +58,13 @@ def _to_item(s: Source) -> SourceItem:
 @router.get("/sources", response_model=list[SourceItem])
 def list_sources(db: Session = Depends(get_db)):
     sources = db.execute(select(Source).order_by(Source.id)).scalars().all()
-    return [_to_item(s) for s in sources]
+    # 一次分组统计各来源的通知数：卡片上要显示「N 条」，删除确认也要用到
+    counts = dict(
+        db.execute(
+            select(Notice.source_id, func.count(Notice.id)).group_by(Notice.source_id)
+        ).all()
+    )
+    return [_to_item(s, counts.get(s.id, 0)) for s in sources]
 
 
 @router.get("/sources/search", response_model=list[SourceSearchResult])
@@ -209,6 +216,39 @@ def create_source(payload: SourceCreateRequest, db: Session = Depends(get_db)):
     db.commit()
     db.refresh(source)
     return _to_item(source)
+
+
+@router.delete("/sources/{source_id}")
+def delete_source(source_id: int, db: Session = Depends(get_db)):
+    """移除信息源，连同它已采集的通知一起删掉。
+
+    只删来源不删通知的话，列表里会留下永远不再更新的孤儿通知，
+    点进详情还可能打不开原文，所以这里按「来源 + 通知」整体删除，
+    并把实际删掉的条数返回给前端做提示。
+    """
+    source = db.get(Source, source_id)
+    if source is None:
+        raise HTTPException(status_code=404, detail="信息源不存在")
+
+    name = source.name
+    is_wechat_account = source.parser_key == "wechat_account"
+    account = account_name_from(source.url) if is_wechat_account else ""
+
+    removed = db.execute(
+        select(func.count(Notice.id)).where(Notice.source_id == source_id)
+    ).scalar_one()
+    db.execute(delete(Notice).where(Notice.source_id == source_id))
+    db.delete(source)
+    db.commit()
+
+    # 公众号还要从账号清单里摘掉，否则候选列表 / 定时复查仍会带上它
+    if account:
+        accounts = load_accounts()
+        if account in accounts:
+            accounts.pop(account)
+            save_accounts(accounts)
+
+    return {"deleted": True, "id": source_id, "name": name, "notices": removed}
 
 
 @router.post("/sources/{source_id}/sync")

@@ -5,6 +5,7 @@ import {
   getSelectedSourceIds,
   hasNoSubscription,
   isSourceSubscribed,
+  removeSourceFromSubscription,
   repairNewSources,
   setSelectedSourceIds,
   subscribedSourceFilter,
@@ -100,5 +101,21 @@ describe('信息源订阅（localStorage）', () => {
     setSelectedSourceIds([])
     repairNewSources([1, 2, 3])
     expect(getSelectedSourceIds()).toEqual([])
+  })
+
+  it('删除来源后把它从订阅清单里摘掉，其余来源不受影响', () => {
+    setSelectedSourceIds([1, 2, 3])
+    removeSourceFromSubscription(2)
+    expect(getSelectedSourceIds()).toEqual([1, 3])
+  })
+
+  it('删除的来源本来就不在清单里时不做任何改动', () => {
+    setSelectedSourceIds([1, 3])
+    removeSourceFromSubscription(2)
+    expect(getSelectedSourceIds()).toEqual([1, 3])
+    // 从未设置过订阅（null）时也不该被写成空数组
+    localStorage.clear()
+    removeSourceFromSubscription(2)
+    expect(getSelectedSourceIds()).toBeNull()
   })
 })

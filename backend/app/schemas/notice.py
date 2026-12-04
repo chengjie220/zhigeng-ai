@@ -49,6 +49,8 @@ class SourceItem(BaseModel):
     enabled: bool
     is_custom: bool = False
     monitor: bool = True
+    # 该来源下已采集的通知条数，删除确认时用来说明会连带删掉多少条
+    notice_count: int = 0
     keywords: list[str] = []
 
 

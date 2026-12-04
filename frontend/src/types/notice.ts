@@ -56,6 +56,8 @@ export interface SourceItem {
   monitor?: boolean
   /** 公众号订阅的关键词 */
   keywords?: string[]
+  /** 该来源下已采集的通知条数 */
+  notice_count?: number
 }
 
 /** 联网搜索到的候选网站 */
