@@ -59,22 +59,83 @@ def _normalize(text: str) -> str:
     return re.sub(r"\s+", "", text or "")
 
 
+def _loose(text: str) -> str:
+    """只留汉字与字母数字：全角标点、括号、换行差异不该让证据作废。"""
+    return re.sub(r"[^\u4e00-\u9fa5A-Za-z0-9]", "", text or "")
+
+
+def _date_present(iso: str, body: str) -> bool:
+    """正文里是否真的出现过这个日期（容忍三种写法）。"""
+    if not iso or len(iso) != 10:
+        return False
+    parts = iso.split("-")
+    if len(parts) != 3:
+        return False
+    y, m, d = parts
+    try:
+        mi, di = int(m), int(d)
+    except ValueError:
+        return False
+    n = _normalize(body)
+    return any(
+        s in n
+        for s in (
+            f"{y}年{mi}月{di}日",
+            f"{y}年{m}月{d}日",
+            f"{y}-{m}-{d}",
+            f"{y}/{m}/{d}",
+            f"{y}.{m}.{d}",
+        )
+    )
+
+
+def _date_evidence(iso: str, body: str) -> str | None:
+    """正文确实写明了这个日期、且那句话带截止线索时，用原句当证据。
+
+    模型给的 evidence 常因排版（全角标点、换行）对不上原文，但日期本身是对的。
+    这种情况下把证据换成正文原句，而不是把日期一起丢掉。
+    """
+    if not iso or not _date_present(iso, body):
+        return None
+    for sentence in _sentences(body):
+        if not _DEADLINE_CUE.search(sentence):
+            continue
+        if _deadline_date_in(sentence) == iso:
+            return sentence[:160]
+    return None
+
+
 def validate_evidence(parsed: ParsedNotice, body: str) -> ParsedNotice:
-    """证据片段必须能在原文中找到；找不到则字段作废。"""
+    """证据片段必须能在原文中找到；找不到则字段作废。
+
+    两处放宽，都是为了「有依据的字段别白丢」：
+    1) 先比去空白文本，再比只留汉字字母数字的文本——公众号排版的全角标点、
+       强制换行、括号差异很常见，不该因此判为编造；
+    2) deadline 证据对不上时，只要那个日期确实出现在正文里，就保留日期、
+       只是不附证据，而不是把整个截止日丢掉。
+    """
     norm_body = _normalize(body)
+    loose_body = _loose(body)
     clean_evidence: dict[str, str] = {}
     for field, snippet in parsed.evidence.items():
-        if snippet and _normalize(snippet) in norm_body:
+        if snippet and (
+            _normalize(snippet) in norm_body
+            or (len(_loose(snippet)) >= 8 and _loose(snippet) in loose_body)
+        ):
             clean_evidence[field] = snippet.strip()
-        else:
-            # 证据不可验证 → 该字段作废
-            if field == "deadline_date":
-                parsed.deadline_date = None
-                parsed.deadline_time = None
-            elif field == "application_method":
-                parsed.application_method = None
-            elif field == "audience":
-                parsed.audience = []
+            continue
+        # 证据不可验证 → 该字段作废；但截止日若能独立佐证则保留
+        if field == "deadline_date":
+            repaired = _date_evidence(parsed.deadline_date or "", body)
+            if repaired:
+                clean_evidence["deadline_date"] = repaired
+                continue
+            parsed.deadline_date = None
+            parsed.deadline_time = None
+        elif field == "application_method":
+            parsed.application_method = None
+        elif field == "audience":
+            parsed.audience = []
     parsed.evidence = clean_evidence
 
     # 分类专属字段同样要求逐字来自原文，避免 LLM 编造级别、主讲人等
@@ -93,7 +154,14 @@ def validate_evidence(parsed: ParsedNotice, body: str) -> ParsedNotice:
 # ---------------- 规则降级提取 ----------------
 
 _SENT_SPLIT = re.compile(r"[。！？；\n]")
-_DEADLINE_CUE = re.compile(r"截止|截至|请于|之前|前提交|前完成|前报送|前报名|报名时间")
+# 截止提示词：除了「截止/请于」这类直白写法，还要认「申请时间：即日起至7月20日」
+# 这种只写流程名、不写「截止」二字的表述（招生简章、申报通知里极常见）。
+# 「申请时间」必须带上「时间/日期/期限」才收，否则「申请条件：2026年应届」会被误当截止。
+_DEADLINE_CUE = re.compile(
+    r"截止|截至|请于|之前|前提交|前完成|前报送|前报名|"
+    r"(?:报名|申请|申报|提交|报送|受理|征集|推荐|遴选)\s*(?:时间|日期|期限|起止)|"
+    r"报名时间|即日起|自即日起|起至"
+)
 # 「截至10月30日，主馆共有20名讲解志愿者参与，累计开展讲解活动70余场次」——
 # 这里的「截至」是统计口径，不是报名截止。只认「截至」后面紧跟统计词的那种，
 # 避免误伤「报名截止时间截至10月30日」这类真正的截止表述。
@@ -536,6 +604,11 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
             continue
         if published_at and d == published_at and "发布" in s:
             continue
+        # 早于发布日的日期多半是往年提法（「2026年1月21日之前」这类旧文引用），
+        # 不能当本次截止。以前这里直接 break，导致第一个假候选把后面真正的那句
+        # 挡掉了——改成跳过继续找。
+        if published_at and len(d) == 10 and d < published_at[:10]:
+            continue
         parsed.deadline_date = d
         times = _TIME.findall(s)
         if times:
@@ -675,6 +748,19 @@ def parse_notice(title: str, body: str, published_at: str | None, source_name: s
             parsed = llm_extract(title, body, published_at, source_name)
             parsed = validate_evidence(parsed, body)
             parsed = _sanitize_deadline(parsed, published_at)
+            # 模型漏读截止日（如「申请时间：即日起至2027年7月20日」这类只写流程名的
+            # 表述）时，再用规则补一次。两条路径互补，不是二选一。
+            if not parsed.deadline_date:
+                try:
+                    rule = _sanitize_deadline(rule_extract(title, body, published_at), published_at)
+                    if rule.deadline_date:
+                        parsed.deadline_date = rule.deadline_date
+                        parsed.deadline_time = rule.deadline_time
+                        snippet = rule.evidence.get("deadline_date")
+                        if snippet:
+                            parsed.evidence["deadline_date"] = snippet
+                except Exception:  # noqa: BLE001 —— 补漏失败不影响 AI 结果
+                    pass
             return ParseResult(
                 parsed=parsed,
                 model=settings.ai_model,

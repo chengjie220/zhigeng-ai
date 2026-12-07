@@ -83,13 +83,39 @@ def test_rule_extract_does_not_use_publish_date_as_deadline():
 
 
 def test_validate_evidence_drops_unverifiable():
+    """日期在正文里根本找不到 → 整个字段作废（防编造）。"""
     parsed = ParsedNotice(
-        deadline_date="2026-12-10",
+        deadline_date="2025-01-01",
         evidence={"deadline_date": "这句在原文里根本不存在"},
     )
     result = validate_evidence(parsed, BODY)
     assert result.deadline_date is None
     assert result.evidence == {}
+
+
+def test_validate_evidence_repairs_snippet_when_date_is_real():
+    """日期确实写在正文里，只是证据片段被模型改写 → 保留日期，证据换成原句。"""
+    parsed = ParsedNotice(
+        deadline_date="2026-12-10",
+        evidence={"deadline_date": "12月10日截止"},
+    )
+    result = validate_evidence(parsed, BODY)
+    assert result.deadline_date == "2026-12-10"
+    assert "2026年12月10日" in result.evidence["deadline_date"]
+
+
+def test_rule_extract_reads_application_period():
+    """「申请时间：即日起至X」这种不写「截止」二字的表述也要认。"""
+    body = "七、申请与录取流程\n申请时间：即日起至2027年7月20日\n申请平台：https://x.edu.cn"
+    parsed = rule_extract("2027年硕士研究生自主招生简章", body, "2026-12-07")
+    assert parsed.deadline_date == "2027-07-20"
+
+
+def test_rule_extract_skips_candidate_older_than_publish():
+    """先命中的是往年日期时不能就地放弃，要继续往后找真正的那句。"""
+    body = "沿用去年的口径：2026年1月21日之前提交。\n本次申请时间：即日起至2027年7月20日。"
+    parsed = rule_extract("招生简章", body, "2026-12-07")
+    assert parsed.deadline_date == "2027-07-20"
 
 
 def test_parse_notice_falls_back_to_rules_without_key():
