@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { getMonthEvents, getWeekEvents } from '@/api/calendar'
@@ -140,6 +140,10 @@ function goThisMonth() {
 
 function pickDay(day: { date: string }) {
   selectedDate.value = day.date
+  // 清单在网格下方，点完顺手带过去，否则看着像没反应
+  void nextTick(() => {
+    document.querySelector('.month-day-panel')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
+  })
 }
 
 /** 每一列带上节日/节气与农历，列头就能自己说话 */
@@ -316,8 +320,12 @@ onMounted(() => {
   <div class="week-page">
     <section class="week-hero">
       <div class="zg-container">
-        <h1>我的本周日历</h1>
-        <p class="week-sub">把截止、考试与活动铺到一周上，一眼看清哪天撞车</p>
+        <h1>{{ mode === 'week' ? '我的本周日历' : '我的月历' }}</h1>
+        <p class="week-sub">
+          {{ mode === 'week'
+            ? '把截止、考试与活动铺到一周上，一眼看清哪天撞车'
+            : '整月铺开，哪天空、哪天挤，一眼看得出来' }}
+        </p>
         <p class="week-headline">
           <AppIcon name="sparkle" :size="13" />
           {{ headline }}
@@ -409,6 +417,7 @@ onMounted(() => {
             <span><b>{{ monthStats.todo }}</b> 个待办</span>
             <span class="dot">·</span>
             <span>分布在 <b>{{ monthStats.days }}</b> 天</span>
+            <span class="month-hint">点任意一天看当天清单</span>
             <span v-if="monthLoading" class="month-loading">正在读取本月…</span>
           </div>
 
@@ -1148,6 +1157,11 @@ onMounted(() => {
 .month-loading {
   margin-left: 8px;
   color: #2e7d60;
+}
+.month-hint {
+  margin-left: auto;
+  font-size: 12px;
+  color: #9aa3ad;
 }
 .month-grid {
   display: grid;
