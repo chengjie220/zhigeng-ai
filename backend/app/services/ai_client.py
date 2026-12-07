@@ -185,7 +185,8 @@ _RANGE_CUE = re.compile(r"——|—|–|～|~|至|到|--|-(?=20\d{2}|\d{1,2}\s*
 _END_DAY = re.compile(r"[—\-–~～至到]\s*(\d{1,2})\s*日")
 # 摘要优先选有通知实义的句子，跳过公众号/校园宣传页的校训、理念短文
 _SUMMARY_CUE = re.compile(
-    r"报名|招聘|公告|通知|开展|组织|申报|评选|公示|截止|录取|招录|考试|讲座|活动|遴选|选拔"
+    r"报名|招聘|公告|通知|开展|组织|申报|评选|公示|截止|录取|招录|考试|讲座|活动|遴选|选拔|"
+    r"比选|招募|征集|培训|比赛|大赛|竞赛|论坛|座谈|宣讲|评审|举办|面向"
 )
 _CATEGORY_RULES = [
     ("公示", re.compile(r"公示|拟获奖|拟推荐|名单公示|异议")),
@@ -243,10 +244,19 @@ _AUDIENCE_RULES = [
     ("在校研究生", re.compile(r"研究生")),
     ("全校学生", re.compile(r"全校学生|全体学生|在校学生|在校生")),
     ("全校师生", re.compile(r"全校师生|全体师生|师生")),
-    ("教师", re.compile(r"教师|老师")),
+    # 只认「教师/教职工/各位老师」：正文里的人名「白老师」不是受众
+    ("教师", re.compile(r"教师|教职工|各位老师|全体老师|老师们")),
 ]
 _METHOD_CUE = re.compile(r"报名方式|报名渠道|提交至|报送至|发送至|现场报名|扫码报名|报名邮箱|通过.{0,12}报名")
-_REQUIRE_CUE = re.compile(r"须|需|要求|提交|携带|提供|条件")
+# 材料清单的线索：「提交/携带/材料/复印件」，以及资格审查里常见的「须提供」。
+# 单用「要求」「条件」会把「二、供应商资格和资质要求：」这种小标题当成材料。
+_REQUIRE_CUE = re.compile(r"须提供|需提供|应提交|提交|携带|材料|复印件|加盖|上传|填报")
+# 章节小标题不参与摘要与材料抽取
+_HEADING = re.compile(r"^[一二三四五六七八九十]{1,3}\s*[、.．]|^\d{1,2}\s*[、.．]|^（[一二三四五六七八九十\d]{1,3}）")
+# 编号条目（不论长短）都不当摘要：它们只讲一个点，拼不成概述
+_SUMMARY_SKIP = re.compile(
+    r"^(?:[一二三四五六七八九十]{1,3}\s*[、.．]|\d{1,2}\s*[、.．)）]|（[一二三四五六七八九十\d]{1,3}）)"
+)
 
 MAX_SUMMARY = 100
 
@@ -778,20 +788,26 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
 
     # summary：优先取带通知实义的句子，其次取第一句有内容的句子，限 100 字
     skip_prefix = ("来源", "文：", "来稿", "发布时间", "审核", "通知公告")
+    loose_title = _loose(title)
     candidates = [
         s for s in sentences
         if len(s) >= 8
         and not s.startswith(skip_prefix)
         and not (parse_cn_date(s) and len(s) < 25)
+        # 正文开头常把标题再贴一遍，不能当摘要
+        and not (loose_title and _loose(s) in loose_title)
+        # 「四、报名时间、比选时间及相关要求」「1.报名时间：…」这类标题与条目
+        # 都不是摘要，条目里只有单点信息，读起来像清单
+        and not _SUMMARY_SKIP.match(s)
     ]
-    for s in candidates:
-        if _SUMMARY_CUE.search(s):
-            parsed.summary = (s[:MAX_SUMMARY] + "…") if len(s) > MAX_SUMMARY else s
-            break
-    if not parsed.summary and candidates:
-        parsed.summary = (
-            (candidates[0][:MAX_SUMMARY] + "…") if len(candidates[0]) > MAX_SUMMARY else candidates[0]
+    # 优先选带通知实义的一句；都没有才退回第一段
+    chosen = next((s for s in candidates if _SUMMARY_CUE.search(s)), None)
+    if not chosen:
+        chosen = next((s for s in candidates if len(s) >= 15), None) or (
+            candidates[0] if candidates else None
         )
+    if chosen:
+        parsed.summary = (chosen[:MAX_SUMMARY] + "…") if len(chosen) > MAX_SUMMARY else chosen
     if not parsed.summary:
         parsed.summary = (title[:MAX_SUMMARY] + "…") if len(title) > MAX_SUMMARY else title
 
@@ -863,7 +879,9 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
 
     # requirements
     for s in sentences:
-        if _REQUIRE_CUE.search(s) and len(s) >= 8:
+        if len(s) < 8 or (_HEADING.match(s) and len(s) < 24):
+            continue
+        if _REQUIRE_CUE.search(s):
             parsed.requirements.append(s[:120])
             if len(parsed.requirements) >= 5:
                 break
