@@ -49,6 +49,28 @@ def extract_published_date(html: str, default_year: int | None = None) -> str | 
     return None
 
 
+_BLOCK_TAGS = (
+    "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+    "section", "article", "table", "blockquote", "pre", "dd", "dt",
+)
+
+
+def _node_text(node) -> str:
+    """取节点纯文本：只在块级元素边界换行，行内元素直接拼接。
+
+    不少站点（如创新创业学院）把一句话拆成十几个 <span>：
+    「1.报名时间：202」+「6」+「年」+「1」+「1」+「月」+「18」+「日」。
+    若按 get_text("\\n") 逐个文本节点换行，就会得到一堆 1-2 字的碎片，
+    后面的导航过滤再把这些碎片当噪声丢掉——日期、金额、电话就是这样丢的。
+    """
+    for tag in node.find_all(_BLOCK_TAGS):
+        if tag.name == "br":
+            tag.replace_with("\n")
+            continue
+        tag.append("\n")
+    return node.get_text()
+
+
 def clean_body(html: str, container_hint: tuple[str, ...] = ("v_news_content", "txt", "con2")) -> str:
     """提取正文纯文本：优先站点正文容器，兜底取最大文本块。"""
     soup = BeautifulSoup(html, "lxml")
@@ -74,16 +96,14 @@ def clean_body(html: str, container_hint: tuple[str, ...] = ("v_news_content", "
     if node is None:
         node = soup.body or soup
 
-    text = node.get_text("\n", strip=True)
+    text = _node_text(node)
     # 压缩空行，剔除面包屑/导航残行
     nav_line = re.compile(r"^(当前位置|首页|>>+|>|正文|返回|打印|关闭|网站首页|新闻网)\s*[:：]?$")
     lines = []
-    for ln in (x.strip() for x in text.splitlines()):
-        if not ln:
+    for ln in (x.strip(" \u3000") for x in text.splitlines()):
+        if not ln or len(ln) <= 2:
             continue
         if nav_line.match(ln):
-            continue
-        if len(ln) <= 5 and not re.search(r"[。；，！？：:]", ln):
             continue
         lines.append(ln)
     return "\n".join(lines)

@@ -2,6 +2,7 @@
 from app.services.ai_client import (
     ParsedNotice,
     extract_category_extra,
+    extract_key_facts,
     parse_notice,
     rule_extract,
     validate_evidence,
@@ -151,3 +152,76 @@ def test_parse_notice_falls_back_to_rules_without_key():
     assert result.status == "ok"
     assert result.model == "rule-fallback"
     assert result.parsed.deadline_date == "2026-12-10"
+
+
+# ---------------- 通用关键信息：不按分类限制字段 ----------------
+
+def test_key_facts_cover_any_category():
+    """「其他通知」没有专属字段表，但原文写了什么就该收什么。"""
+    body = (
+        "关于2026年暑期后勤服务安排的通知\n"
+        "服务时间：2026年7月10日—8月20日\n"
+        "服务地点：学生一食堂\n"
+        "联系人：后勤处张老师\n"
+        "电话：028-84616000\n"
+    )
+    parsed = rule_extract("关于2026年暑期后勤服务安排的通知", body, "2026-06-20")
+    assert parsed.category == "其他通知"
+    assert parsed.extra["服务时间"] == "2026年7月10日—8月20日"
+    assert parsed.extra["服务地点"] == "学生一食堂"
+    assert parsed.extra["联系人"] == "后勤处张老师"
+    assert parsed.extra["电话"] == "028-84616000"
+
+
+def test_key_facts_skip_page_noise():
+    """来源/审核/上下篇导航不是正文信息，不能进字段表。"""
+    body = (
+        "来源：党委宣传部\n"
+        "审核：张三\n"
+        "上一条：关于开展消防演练的通知\n"
+        "发布时间：2026年11月30日\n"
+        "讲座主题：人工智能与教育\n"
+        "讲座地点：图书馆报告厅\n"
+    )
+    parsed = rule_extract("讲座通知", body, "2026-11-30")
+    assert parsed.extra["讲座主题"] == "人工智能与教育"
+    assert parsed.extra["地点"] == "图书馆报告厅"
+    # 发布日不能被当成讲座时间
+    assert "2026年11月30日" not in str(parsed.extra.get("时间", ""))
+    for key in ("来源", "审核", "上一条", "发布时间"):
+        assert key not in parsed.extra
+
+
+def test_key_facts_give_deadline_without_cue_word():
+    """原文没写「截止」，只写「材料提交：12月20日」，也要能当截止。"""
+    body = "请各学院于12月组织申报。\n材料提交：2026年12月20日\n联系人：李老师"
+    parsed = rule_extract("项目申报通知", body, "2026-12-01")
+    assert parsed.deadline_date == "2026-12-20"
+    assert parsed.extra["材料提交"] == "2026年12月20日"
+
+
+def test_key_facts_do_not_override_category_field():
+    """分类专属字段已给出「时间」时，不再重复加一条同值的「讲座时间」。"""
+    body = "讲座时间：2026年12月10日19:00\n时间：2026年12月10日19:00\n地点：图书馆报告厅"
+    parsed = rule_extract("讲座通知", body, "2026-12-01")
+    assert parsed.extra["时间"] == "2026年12月10日19:00"
+    assert "讲座时间" not in parsed.extra
+
+
+def test_range_without_spaces_takes_end_date():
+    """「10月12日至11月30日」中间没有空格，也要取末端。"""
+    parsed = rule_extract("任选课申报", "申报时间：2026年10月12日至11月30日（详见附件）。", "2026-10-10")
+    assert parsed.deadline_date == "2026-11-30"
+
+
+def test_range_with_hyphen_takes_end_date():
+    """「10月13日-2026年10月15日」用的是半角连字符。"""
+    parsed = rule_extract("采购公告", "1.报名时间：2026年10月13日-2026年10月15日\n2.比选时间另行通知", "2026-10-08")
+    assert parsed.deadline_date == "2026-10-15"
+
+
+def test_time_24_00_is_not_read_as_04_00():
+    """「24:00」不能被截成 04:00；读不出合法时分就留空。"""
+    parsed = rule_extract("征集通知", "作品征集截止时间为2026年9月30日24:00。", "2026-07-08")
+    assert parsed.deadline_date == "2026-09-30"
+    assert parsed.deadline_time is None

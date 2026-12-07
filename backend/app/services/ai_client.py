@@ -19,7 +19,7 @@ from pydantic import BaseModel, Field, ValidationError
 from app.config import get_settings
 from app.services.extract import parse_cn_date
 
-PROMPT_VERSION = "v6"
+PROMPT_VERSION = "v7"
 
 SYSTEM_PROMPT = (
     "你是高校通知信息抽取器。只从给定正文中提取信息，禁止编造。"
@@ -35,7 +35,9 @@ SYSTEM_PROMPT = (
     "讲座可含『时间』『地点』『主讲人』『主办单位』；"
     "活动可含『时间地点』『主办单位』；实践可含『实践地点』『服务时长』；"
     "升学就业可含『考试时间』『招录单位』『准考证打印』；考试安排可含『考试时间』『考试地点』『填报时间』『准考证打印』；选课成绩可含『办理事项』『平台入口』『考核时间』；学籍毕业可含『办理事项』『所需材料』；招投标可含『采购标的』『中选候选人』『异议反馈』；人物风采可含『人物』『去向』『荣誉』。"
-    "只填原文明确写出的，没写就不要放进 extra)、"
+    "只填原文明确写出的，没写就不要放进 extra。"
+    "上面只是常见举例，不是封闭清单：原文用「标签：值」写明的其它信息（如培训时间、服务期限、名额、费用、平台入口、群号）"
+    "也要一并收进 extra，键名照抄原文用词，总数不超过 10 个)、"
     "evidence(对象：为deadline_date/application_method/audience各给一句能佐证的原文片段)。"
     "注意：发布时间不是截止日期；evidence里的片段必须逐字来自原文。"
 )
@@ -141,7 +143,10 @@ def validate_evidence(parsed: ParsedNotice, body: str) -> ParsedNotice:
     # 分类专属字段同样要求逐字来自原文，避免 LLM 编造级别、主讲人等
     clean_extra: dict[str, Any] = {}
     for key, value in parsed.extra.items():
-        if isinstance(value, str) and value.strip() and _normalize(value) in norm_body:
+        if isinstance(value, str) and value.strip() and (
+            _normalize(value) in norm_body
+            or (len(_loose(value)) >= 4 and _loose(value) in loose_body)
+        ):
             clean_extra[key] = value.strip()
         elif isinstance(value, list):
             kept = [v for v in value if isinstance(v, str) and _normalize(v) in norm_body]
@@ -154,6 +159,8 @@ def validate_evidence(parsed: ParsedNotice, body: str) -> ParsedNotice:
 # ---------------- 规则降级提取 ----------------
 
 _SENT_SPLIT = re.compile(r"[。！？；\n]")
+# 版面元信息行：来源/审核/发布时间之类，抽字段时应跳过
+_META_PREFIX = ("来源", "文：", "来稿", "发布时间", "审核", "编辑", "责任编辑", "浏览", "上一条", "下一条", "上一篇", "下一篇")
 # 截止提示词：除了「截止/请于」这类直白写法，还要认「申请时间：即日起至7月20日」
 # 这种只写流程名、不写「截止」二字的表述（招生简章、申报通知里极常见）。
 # 「申请时间」必须带上「时间/日期/期限」才收，否则「申请条件：2026年应届」会被误当截止。
@@ -168,10 +175,12 @@ _DEADLINE_CUE = re.compile(
 _STAT_CUE = re.compile(
     r"截至[^。！？]{0,14}?(累计|共计|共有|已达|达到|完成|服务|开展|覆盖|参与|余人|余场)"
 )
-_TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
+_TIME = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)")
 # 一个句子里可能出现的多个日期：用于「报名时间：A——B」取区间末端 B
 _DATE_TOKEN = re.compile(r"20\d{2}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}\s*日?")
-_RANGE_CUE = re.compile(r"——|—|～|~|\s至\s|\s到\s|--")
+# 中文正文里「至/到」两侧一般不带空格，连接号也常写成半角「-」，
+# 只认带空格的「至」会把「10月12日至11月30日」判成单日期，取到起始日。
+_RANGE_CUE = re.compile(r"——|—|–|～|~|至|到|--|-(?=20\d{2}|\d{1,2}\s*月|\d{1,2}\s*日)")
 # 区间末端省略月份：「2026年12月9日8:00—11日17:00」里的「11日」
 _END_DAY = re.compile(r"[—\-–~～至到]\s*(\d{1,2})\s*日")
 # 摘要优先选有通知实义的句子，跳过公众号/校园宣传页的校训、理念短文
@@ -288,7 +297,13 @@ def _first_group(pattern: re.Pattern[str], text: str) -> str | None:
 
 
 def _sentence_with(sentences: list[str], cue: re.Pattern[str], limit: int = 80) -> str | None:
+    """取第一句命中线索的句子；跳过来源/审核/发布时间这类版面元信息。
+
+    否则「讲座时间」会匹配到「发布时间：2026年11月30日」，把发布日当成活动时间。
+    """
     for s in sentences:
+        if s.startswith(_META_PREFIX):
+            continue
         if cue.search(s):
             return s[:limit]
     return None
@@ -416,7 +431,8 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
         place = _first_group(re.compile(r"地点\s*[:：]?\s*([^，。；\n]{2,30})"), text)
         if place:
             extra["地点"] = place
-        when = _first_group(re.compile(r"时间\s*[:：]?\s*([^，。；\n]{2,30})"), text)
+        # 「(?<!发布)时间」：别把「发布时间：2026年11月30日」当成讲座时间
+        when = _first_group(re.compile(r"(?<!发布)时间\s*[:：]?\s*([^，。；\n]{2,30})"), text)
         if when:
             extra["时间"] = when
         host = _first_group(re.compile(r"主办(?:单位)?\s*[:：]?\s*([^，。；\n]{2,30})"), text)
@@ -584,9 +600,166 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
     return extra
 
 
+# ---------------- 通用关键信息（与分类无关） ----------------
+# 字段清单不该决定「能不能抽」：一条讲座通知照样会写报名方式，一条招投标公告
+# 照样会写服务期限，一条「其他通知」也可能写清时间地点联系人。所以除了分类专属
+# 字段之外，再按版面结构抽一层——「标签：值」行、以及时间名词后面跟日期——
+# 不预设某一类该有哪些字段，原文写了什么就收什么。
+_FACT_LINE = re.compile(
+    r"^[\s　]*(?:[一二三四五六七八九十]{1,3}\s*[、.．]|\d{1,2}\s*[、.．]|（[一二三四五六七八九十\d]{1,3}）)?"
+    r"\s*([\u4e00-\u9fa5A-Za-z（）()·]{2,12})\s*[:：]\s*(.+)$"
+)
+# 只收「字段名」形态的标签：以这些词结尾才算，避免把「温馨提示」「主要课程」
+# 这类段落小标题当成字段
+_FACT_LABEL_OK = re.compile(
+    r"(时间|日期|地点|对象|方式|材料|单位|期限|要求|条件|范围|联系人|电话|手机|邮箱|"
+    r"主题|形式|题型|名额|规模|人数|费用|网址|平台|入口|邀请码|流程|奖项|组别|赛道|"
+    r"内容|待遇|时长|学分|场次|展期|会期|议程|嘉宾|主讲人|报告人|指导教师|负责人|"
+    r"咨询|报名|投稿|缴费|预约|安排|提交|报送|截止|申报|申请|上传|确认)$"
+)
+# 页面噪声：来源/审核/上下篇导航/附件下载，这些不是正文信息
+_FACT_LABEL_NO = re.compile(
+    r"^(来源|来稿|审核|编辑|发布|浏览|上一篇|下一篇|上一条|下一条|附件|点击|返回|分享|"
+    r"一审|二审|三审|打印|关闭|首页|http|https|www|校园网IP)"
+)
+_FACT_VALUE_NO = re.compile(r"^(首页|上一条|下一条|版权所有|Copyright|http://|https://)")
+# 行内还有第二个「标签：」时，值只取到那里
+_INLINE_LABEL = re.compile(r"[\s　]+[\u4e00-\u9fa5]{2,8}\s*[:：]")
+# 没有冒号的写法：「报名时间为12月1日至5日」
+_FACT_TIME_NOUN = re.compile(
+    r"((?:报名|申请|申报|填报|提交|报送|投稿|截稿|笔试|面试|考试|考核|活动|讲座|培训|"
+    r"会议|举办|开班|开展|展出|展览|展映|公示|评审|答辩|颁奖|报到|注册|缴费|打印|"
+    r"征集|预约|体验|服务|比选|开标|评标|摇号|资格审核|报名确认)"
+    r"[\u4e00-\u9fa5]{0,4}?(?:时间|日期|期限|起止|期间))"
+)
+# 通用信息里哪些标签的日期可以当「截止」用（活动时间、考试时间不算）
+_FACT_DEADLINE_LABEL = re.compile(
+    r"(截止|提交|报送|报名|申请|申报|填报|投稿|截稿|上传|确认|缴费|注册|预约)"
+)
+MAX_FACTS = 8
+MAX_FACT_VALUE = 60
+
+
+def _clean_fact_value(raw: str) -> str | None:
+    """整理字段值：去空白、去掉行内第二个标签、过长时按标点截断。
+
+    截断一律不补省略号——补了会让「值必须逐字出现在正文」的校验失败。
+    """
+    value = re.sub(r"\s+", " ", raw or "").strip(" 　:：,，")
+    inline = _INLINE_LABEL.search(value)
+    if inline and inline.start() >= 2:
+        value = value[: inline.start()].strip(" 　:：,，")
+    if len(value) < 2 or _FACT_VALUE_NO.match(value):
+        return None
+    if len(value) > MAX_FACT_VALUE:
+        cut = max(value.rfind(p, 0, MAX_FACT_VALUE) for p in "，,。；; ")
+        value = value[: cut if cut >= 10 else MAX_FACT_VALUE].strip(" 　:：,，。；;")
+    return value or None
+
+
+def _time_fact_value(sentence: str, start: int) -> str | None:
+    """从时间名词后面截出日期本身，别把地点、联系人一起吞进来。"""
+    rest = sentence[start:]
+    match = _DATE_TOKEN.search(rest)
+    if not match:
+        return None
+    frag = rest[match.start() :]
+    for sep in ("，", ",", "。", "；", ";"):
+        cut = frag.find(sep)
+        if 0 <= cut < 40:
+            frag = frag[:cut]
+            break
+    return _clean_fact_value(frag)
+
+
+def extract_key_facts(body: str) -> list[dict[str, str]]:
+    """不分类别地收原文里的键值信息。返回 [{label, value, evidence}]，按原文顺序。"""
+    facts: list[dict[str, str]] = []
+    seen: set[str] = set()
+
+    def add(label: str, value: str | None, evidence: str) -> None:
+        label = (label or "").strip(" 　:：·")
+        if not label or not value or label in seen:
+            return
+        if len(label) < 2 or not _FACT_LABEL_OK.search(label) or _FACT_LABEL_NO.match(label):
+            return
+        seen.add(label)
+        facts.append({"label": label, "value": value, "evidence": evidence[:160]})
+
+    # 1) 「标签：值」行——成本最低、准确率最高
+    for line in (body or "").split("\n"):
+        m = _FACT_LINE.match(line.strip())
+        if not m:
+            continue
+        add(m.group(1), _clean_fact_value(m.group(2)), line.strip())
+
+    # 2) 时间名词直接跟日期，没有冒号
+    for sentence in _sentences(body):
+        if "发布时间" in sentence:
+            continue
+        for m in _FACT_TIME_NOUN.finditer(sentence):
+            add(m.group(1), _time_fact_value(sentence, m.end()), sentence)
+
+    return facts[: MAX_FACTS * 2]
+
+
+def _fact_duplicated(extra: dict[str, Any], label: str, value: str) -> bool:
+    """已有字段和这条通用信息说的是同一件事时不要再加一行。"""
+    nv = _normalize(value)
+    for key, existing in extra.items():
+        if not isinstance(existing, str) or not existing:
+            continue
+        if key in label or label in key:
+            ne = _normalize(existing)
+            if ne and (ne in nv or nv in ne):
+                return True
+    return False
+
+
+def merge_key_facts(extra: dict[str, Any], facts: list[dict[str, str]]) -> int:
+    """把通用信息并入 extra：分类专属字段优先，这里只补空缺，最多 8 条。"""
+    added = 0
+    for fact in facts:
+        if added >= MAX_FACTS:
+            break
+        label, value = fact["label"], fact["value"]
+        if label in extra or _fact_duplicated(extra, label, value):
+            continue
+        extra[label] = value
+        added += 1
+    return added
+
+
+def _deadline_from_facts(
+    facts: list[dict[str, str]], published_at: str | None
+) -> tuple[str, str | None, str] | None:
+    """没有「截止/请于」这类字眼，但原文写了「材料提交：12月20日」时也算截止。
+
+    只认报名/提交/报送这类动作标签；「活动时间」「考试时间」不充截止。
+    取最靠近的那个日期——一条通知里可能有多个办事节点，先到的才是要提醒的。
+    """
+    pub = (published_at or "")[:10]
+    best: tuple[str, str | None, str] | None = None
+    for fact in facts:
+        if not _FACT_DEADLINE_LABEL.search(fact["label"]):
+            continue
+        date = _deadline_date_in(fact["value"])
+        if not date or len(date) != 10:
+            continue
+        if len(pub) == 10 and date < pub:
+            continue
+        if best is not None and date >= best[0]:
+            continue
+        times = _TIME.findall(fact["value"])
+        time_text = f"{int(times[-1][0]):02d}:{times[-1][1]}" if times else None
+        best = (date, time_text, fact["evidence"] or fact["value"])
+    return best
+
+
 def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotice:
     parsed = ParsedNotice()
     sentences = _sentences(body)
+    facts = extract_key_facts(body)
 
     # category：标题优先，正文只看开头一小段
     parsed.category = classify_category(title, body)
@@ -653,6 +826,13 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         parsed.evidence["deadline_date"] = s
         break
 
+    # 通用信息兜底：原文没写「截止」二字，但写了「材料提交：12月20日」这类
+    if not parsed.deadline_date:
+        hit = _deadline_from_facts(facts, published_at)
+        if hit:
+            parsed.deadline_date, parsed.deadline_time, snippet = hit
+            parsed.evidence["deadline_date"] = snippet
+
     # audience
     audience_text = f"{title}\n{body}"
     for label, pattern in _AUDIENCE_RULES:
@@ -684,6 +864,9 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
             parsed.requirements.append(s[:120])
             if len(parsed.requirements) >= 5:
                 break
+
+    # 通用关键信息：分类专属字段优先，这里只补空缺
+    merge_key_facts(parsed.extra, facts)
 
     return parsed
 
@@ -796,6 +979,12 @@ def parse_notice(title: str, body: str, published_at: str | None, source_name: s
                             parsed.evidence["deadline_date"] = snippet
                 except Exception:  # noqa: BLE001 —— 补漏失败不影响 AI 结果
                     pass
+            # 模型没填的通用信息（时间/地点/联系人/名额…）用规则补齐，
+            # 避免「字段清单里没写这一类」就整条读不到
+            try:
+                merge_key_facts(parsed.extra, extract_key_facts(body))
+            except Exception:  # noqa: BLE001
+                pass
             return ParseResult(
                 parsed=parsed,
                 model=settings.ai_model,

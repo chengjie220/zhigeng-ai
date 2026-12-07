@@ -41,3 +41,17 @@ def test_clean_body_prefers_container():
     assert "正文第一句" in body
     assert "导航" not in body
     assert "var x" not in body
+
+
+def test_clean_body_keeps_text_split_across_spans():
+    """一句话被拆成十几个 span 时不能拆行，否则日期会被短行过滤吃掉。"""
+    html = (
+        '<html><body><div class="v_news_content"><p>'
+        "<span>1.报名时间：202</span><span>6</span><span>年</span><span>1</span>"
+        "<span>1</span><span>月</span><span>18</span><span>日</span>"
+        "<span>-202</span><span>6</span><span>年</span><span>1</span><span>1</span>"
+        "<span>月</span><span>20</span><span>日</span>"
+        "</p></div></body></html>"
+    )
+    body = clean_body(html)
+    assert "2026年11月18日-2026年11月20日" in body

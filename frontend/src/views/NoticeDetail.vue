@@ -246,6 +246,20 @@ function joinOrPending(arr: string[] | undefined): string {
   return arr && arr.length ? arr.join('、') : '待核实'
 }
 
+/** 原文「标签：内容」形式的其它字段（时间、地点、联系人、名额…），来自后端 extra */
+const keyFacts = computed(() => {
+  const extra = detail.value?.extra
+  if (!extra) return [] as Array<{ label: string; value: string }>
+  const rows: Array<{ label: string; value: string }> = []
+  for (const [label, value] of Object.entries(extra)) {
+    const text = (Array.isArray(value) ? value.join('、') : (value ?? '')).trim()
+    if (!text) continue
+    rows.push({ label, value: text })
+    if (rows.length >= 12) break
+  }
+  return rows
+})
+
 onMounted(() => {
   load()
   window.addEventListener('resize', measureBodyOverflow)
@@ -344,6 +358,18 @@ watch(
         <p class="disclaimer">
           以上为 AI 从原文提取的整理结果，仅供参考；无法确认的字段已标注「待核实」，请以原文为准。
         </p>
+      </section>
+
+      <!-- 第二部分之二：原文里直接写明的其它字段 -->
+      <section v-if="keyFacts.length" class="section zg-card">
+        <h2 class="section-title">原文关键信息</h2>
+        <dl class="fact-list">
+          <div v-for="fact in keyFacts" :key="fact.label" class="fact-row">
+            <dt class="fact-key">{{ fact.label }}</dt>
+            <dd class="fact-value">{{ fact.value }}</dd>
+          </div>
+        </dl>
+        <p class="disclaimer">以上各条按原文「标签：内容」逐字摘录，整段照抄，未做归纳或推断。</p>
       </section>
 
       <!-- 第三部分：原文依据 -->
@@ -476,6 +502,28 @@ watch(
 .req-list {
   margin: 0;
   padding-left: 18px;
+}
+.fact-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 10px 18px;
+  align-items: start;
+}
+.fact-row {
+  display: contents;
+}
+.fact-key {
+  margin: 0;
+  color: var(--zg-text-secondary);
+  font-size: 14px;
+  white-space: nowrap;
+}
+.fact-value {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.6;
+  word-break: break-word;
 }
 .disclaimer {
   margin: 12px 0 0;
