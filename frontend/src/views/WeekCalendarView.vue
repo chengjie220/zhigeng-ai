@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { getWeekEvents } from '@/api/calendar'
+import { getMonthEvents, getWeekEvents } from '@/api/calendar'
 import { getNotices } from '@/api/notices'
 import AppIcon from '@/components/AppIcon.vue'
 import TodoDialog from '@/components/TodoDialog.vue'
@@ -15,13 +15,19 @@ import { dayInfoOf, todayHeadline } from '@/utils/festivals'
 import { subscribedSourceFilter } from '@/utils/sourcePrefs'
 import { buildIcs, icsFileName, toCalendarEvents, todosInRange } from '@/utils/todos'
 import {
+  buildMonthDays,
   buildWeekDays,
   isSameWeek,
+  monthLabel,
+  shiftMonth,
   shiftWeek,
+  startOfMonth,
   startOfWeek,
   toISODate,
+  WEEKDAY_LABELS,
   weekRangeLabel,
 } from '@/utils/weekGrid'
+import type { MonthDay } from '@/utils/weekGrid'
 
 const router = useRouter()
 const loading = ref(true)
@@ -55,6 +61,86 @@ const calendarEvents = computed<CalendarEvent[]>(() => [
 const days = computed<WeekDay[]>(() => buildWeekDays(monday.value, calendarEvents.value))
 const weekLabel = computed(() => weekRangeLabel(monday.value))
 const isCurrentWeek = computed(() => isSameWeek(monday.value, new Date()))
+
+// ---------------- 月视图 ----------------
+
+type CalendarMode = 'week' | 'month'
+const mode = ref<CalendarMode>('week')
+/** 当前显示月的任意一天（固定为 1 号，避免 31 号跨月溢出） */
+const monthAnchor = ref(startOfMonth(new Date()))
+const monthEvents = ref<CalendarEvent[]>([])
+const monthLoading = ref(false)
+const selectedDate = ref(toISODate(new Date()))
+
+const monthRange = computed(() => {
+  const first = startOfMonth(monthAnchor.value)
+  const last = new Date(first.getFullYear(), first.getMonth() + 1, 0)
+  return { start: toISODate(first), end: toISODate(last) }
+})
+
+/** 当月本地待办：只看这个月，别把别的月算进来 */
+const monthTodos = computed(() =>
+  todosInRange(todos.value, monthRange.value.start, monthRange.value.end),
+)
+
+const monthAllEvents = computed<CalendarEvent[]>(() => [
+  ...monthEvents.value,
+  ...toCalendarEvents(monthTodos.value),
+])
+
+const monthDays = computed<MonthDay[]>(() =>
+  buildMonthDays(monthAnchor.value, monthAllEvents.value),
+)
+
+/** 每格补上农历与节日，鼠标悬停能看到 */
+const monthCells = computed(() => monthDays.value.map((d) => ({ ...d, info: dayInfoOf(d.date) })))
+
+const monthLabelText = computed(() => monthLabel(monthAnchor.value))
+const isCurrentMonth = computed(
+  () => startOfMonth(monthAnchor.value).getTime() === startOfMonth(new Date()).getTime(),
+)
+const selectedDay = computed(
+  () => monthCells.value.find((d) => d.date === selectedDate.value) ?? null,
+)
+const monthStats = computed(() => ({
+  deadline: monthAllEvents.value.filter((e) => e.kind === 'deadline').length,
+  event: monthAllEvents.value.filter((e) => e.kind === 'event').length,
+  todo: monthAllEvents.value.filter((e) => e.kind === 'todo' && !e.done).length,
+  days: monthDays.value.filter((d) => d.inMonth && d.events.length > 0).length,
+}))
+
+function setMode(next: CalendarMode) {
+  mode.value = next
+  if (next === 'month') void loadMonth()
+}
+
+async function loadMonth() {
+  monthLoading.value = true
+  try {
+    monthEvents.value = await getMonthEvents(toISODate(monthAnchor.value))
+  } catch {
+    monthEvents.value = []
+  } finally {
+    monthLoading.value = false
+  }
+}
+
+function goMonth(step: number) {
+  monthAnchor.value = shiftMonth(monthAnchor.value, step)
+  selectedDate.value = toISODate(startOfMonth(monthAnchor.value))
+  void loadMonth()
+}
+
+function goThisMonth() {
+  const now = new Date()
+  monthAnchor.value = startOfMonth(now)
+  selectedDate.value = toISODate(now)
+  void loadMonth()
+}
+
+function pickDay(day: { date: string }) {
+  selectedDate.value = day.date
+}
 
 /** 每一列带上节日/节气与农历，列头就能自己说话 */
 const daysWithMarks = computed(() =>
@@ -242,11 +328,18 @@ onMounted(() => {
     <div class="zg-container week-body">
       <div class="week-toolbar">
         <div class="week-nav">
-          <el-button text @click="goWeek(-1)"><AppIcon name="chevron-left" :size="15" />上一周</el-button>
-          <el-button :disabled="isCurrentWeek" @click="goToday">
-            <AppIcon name="calendar" :size="14" />回到本周
+          <el-button text @click="mode === 'week' ? goWeek(-1) : goMonth(-1)">
+            <AppIcon name="chevron-left" :size="15" />{{ mode === 'week' ? '上一周' : '上一月' }}
           </el-button>
-          <el-button text @click="goWeek(1)">下一周<AppIcon name="chevron-right" :size="15" /></el-button>
+          <el-button
+            :disabled="mode === 'week' ? isCurrentWeek : isCurrentMonth"
+            @click="mode === 'week' ? goToday() : goThisMonth()"
+          >
+            <AppIcon name="calendar" :size="14" />{{ mode === 'week' ? '回到本周' : '回到本月' }}
+          </el-button>
+          <el-button text @click="mode === 'week' ? goWeek(1) : goMonth(1)">
+            {{ mode === 'week' ? '下一周' : '下一月' }}<AppIcon name="chevron-right" :size="15" />
+          </el-button>
         </div>
         <div class="week-tools">
           <el-button size="small" @click="openCreate(toISODate(new Date()))">
@@ -269,12 +362,17 @@ onMounted(() => {
           </span>
         </div>
         <div class="week-range">
-          {{ weekLabel }}
-          <span v-if="isCurrentWeek" class="week-tag">本周</span>
+          <div class="mode-switch" role="tablist">
+            <button type="button" :class="{ on: mode === 'week' }" @click="setMode('week')">周</button>
+            <button type="button" :class="{ on: mode === 'month' }" @click="setMode('month')">月</button>
+          </div>
+          <span class="range-text">{{ mode === 'week' ? weekLabel : monthLabelText }}</span>
+          <span v-if="mode === 'week' && isCurrentWeek" class="week-tag">本周</span>
+          <span v-else-if="mode === 'month' && isCurrentMonth" class="week-tag">本月</span>
         </div>
       </div>
 
-      <div v-if="!loading && !error" class="week-summary">
+      <div v-if="!loading && !error && mode === 'week'" class="week-summary">
         <span><b>{{ deadlineCount }}</b> 个截止</span>
         <span class="dot">·</span>
         <span><b>{{ eventCount }}</b> 个考试 / 活动</span>
@@ -301,6 +399,89 @@ onMounted(() => {
       </el-alert>
 
       <template v-else>
+        <!-- 月视图 -->
+        <div v-if="mode === 'month'" class="month-view">
+          <div class="month-summary">
+            <span><b>{{ monthStats.deadline }}</b> 个截止</span>
+            <span class="dot">·</span>
+            <span><b>{{ monthStats.event }}</b> 个考试 / 活动</span>
+            <span class="dot">·</span>
+            <span><b>{{ monthStats.todo }}</b> 个待办</span>
+            <span class="dot">·</span>
+            <span>分布在 <b>{{ monthStats.days }}</b> 天</span>
+            <span v-if="monthLoading" class="month-loading">正在读取本月…</span>
+          </div>
+
+          <div class="month-grid">
+            <div v-for="w in WEEKDAY_LABELS" :key="w" class="month-wd">{{ w }}</div>
+            <button
+              v-for="day in monthCells"
+              :key="day.date"
+              type="button"
+              class="month-cell"
+              :class="{
+                out: !day.inMonth,
+                today: day.isToday,
+                past: day.isPast && day.inMonth,
+                sel: day.date === selectedDate,
+              }"
+              @click="pickDay(day)"
+            >
+              <span class="mc-head">
+                <span class="mc-num">{{ day.dayNum }}</span>
+                <span
+                  v-if="day.info.marks.length"
+                  class="mc-fest"
+                  :title="day.info.marks.map((m) => m.name).join(' · ')"
+                >{{ day.info.marks[0]?.name }}</span>
+                <span v-else-if="day.info.lunar" class="mc-lunar">{{ day.info.lunar }}</span>
+              </span>
+              <span class="mc-list">
+                <span
+                  v-for="(e, i) in day.events.slice(0, 2)"
+                  :key="`${day.date}-${e.kind}-${e.notice_id}-${e.todo_id ?? ''}-${i}`"
+                  class="mc-ev"
+                  :class="e.kind"
+                >{{ e.title }}</span>
+                <span v-if="day.events.length > 2" class="mc-more">
+                  还有 {{ day.events.length - 2 }} 项
+                </span>
+              </span>
+            </button>
+          </div>
+
+          <div v-if="selectedDay" class="month-day-panel">
+            <div class="mdp-head">
+              <h3>
+                {{ formatDate(selectedDay.date) }}
+                <span class="mdp-wd">{{ selectedDay.weekday }}</span>
+              </h3>
+              <el-button size="small" text @click="openCreate(selectedDay.date)">
+                <AppIcon name="plus" :size="13" />加待办
+              </el-button>
+            </div>
+            <p v-if="selectedDay.events.length === 0" class="mdp-empty">
+              这一天没有写明日期的截止或活动
+            </p>
+            <div v-else class="mdp-list">
+              <button
+                v-for="e in selectedDay.events"
+                :key="`${e.kind}-${e.notice_id}-${e.todo_id ?? ''}`"
+                type="button"
+                class="mdp-item"
+                :class="e.kind"
+                @click="onEventClick(e)"
+              >
+                <span class="mdp-label">{{ e.label }}</span>
+                <span v-if="e.time" class="mdp-time">{{ e.time }}</span>
+                <span class="mdp-title">{{ e.title }}</span>
+                <span class="mdp-src">{{ e.kind === 'todo' ? '我的待办' : e.category }}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+
+        <template v-else>
         <el-alert
           v-if="calendarEvents.length === 0"
           class="week-empty-tip"
@@ -421,6 +602,7 @@ onMounted(() => {
             <el-button>去「全部通知」按截止时间翻看</el-button>
           </router-link>
         </div>
+        </template>
       </template>
 
       <TodoDialog
@@ -920,6 +1102,271 @@ onMounted(() => {
   }
   .week-hero h1 {
     font-size: 23px;
+  }
+}
+
+/* ---------------- 月视图 ---------------- */
+.mode-switch {
+  display: inline-flex;
+  padding: 2px;
+  margin-right: 10px;
+  background: rgba(46, 125, 96, 0.08);
+  border-radius: 999px;
+  vertical-align: middle;
+}
+.mode-switch button {
+  border: none;
+  background: none;
+  padding: 3px 12px;
+  font-size: 12.5px;
+  color: var(--zg-text-secondary);
+  border-radius: 999px;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+.mode-switch button.on {
+  background: #fff;
+  color: #2e7d60;
+  font-weight: 600;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+.month-view {
+  padding-top: 4px;
+}
+.month-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--zg-text-secondary);
+}
+.month-summary b {
+  color: var(--zg-text, #1f2329);
+}
+.month-loading {
+  margin-left: 8px;
+  color: #2e7d60;
+}
+.month-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 6px;
+}
+.month-wd {
+  padding: 4px 0;
+  text-align: center;
+  font-size: 12px;
+  color: var(--zg-text-secondary);
+}
+.month-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-height: 96px;
+  padding: 6px 7px;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--zg-border, #e8ecef);
+  border-radius: 10px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+.month-cell:hover {
+  border-color: rgba(46, 125, 96, 0.45);
+}
+.month-cell.out {
+  background: #fafbfc;
+}
+.month-cell.out .mc-num {
+  color: #c2c8cf;
+}
+.month-cell.past .mc-num {
+  color: #9aa3ad;
+}
+.month-cell.today {
+  border-color: #2e7d60;
+  box-shadow: inset 0 0 0 1px rgba(46, 125, 96, 0.35);
+}
+.month-cell.sel {
+  background: rgba(46, 125, 96, 0.06);
+  border-color: #2e7d60;
+}
+.mc-head {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+  min-width: 0;
+}
+.mc-num {
+  font-size: 13px;
+  font-weight: 600;
+}
+.month-cell.today .mc-num {
+  color: #2e7d60;
+}
+.mc-fest {
+  font-size: 10.5px;
+  color: #c0392b;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-lunar {
+  font-size: 10.5px;
+  color: #a0a7b0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  overflow: hidden;
+}
+.mc-ev {
+  max-width: 100%;
+  padding: 1px 4px;
+  font-size: 11px;
+  line-height: 1.35;
+  border-radius: 4px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.mc-ev.deadline {
+  background: #fdeeee;
+  color: #b45b5b;
+}
+.mc-ev.event {
+  background: #eaf1ef;
+  color: #2f6f5e;
+}
+.mc-ev.todo {
+  background: #f2f0fb;
+  color: #5b5b9a;
+}
+.mc-more {
+  font-size: 10.5px;
+  color: #9aa3ad;
+}
+.month-day-panel {
+  margin-top: 14px;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--zg-border, #e8ecef);
+  border-radius: 12px;
+}
+.mdp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.mdp-head h3 {
+  margin: 0;
+  font-size: 15px;
+}
+.mdp-wd {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--zg-text-secondary);
+}
+.mdp-empty {
+  margin: 8px 0 0;
+  font-size: 13px;
+  color: var(--zg-text-secondary);
+}
+.mdp-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+}
+.mdp-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px;
+  font-size: 13px;
+  text-align: left;
+  background: #fbfcfc;
+  border: 1px solid var(--zg-border, #e8ecef);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.mdp-item:hover {
+  border-color: rgba(46, 125, 96, 0.4);
+}
+.mdp-label {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 11px;
+  border-radius: 4px;
+}
+.mdp-item.deadline .mdp-label {
+  background: #fdeeee;
+  color: #b45b5b;
+}
+.mdp-item.event .mdp-label {
+  background: #eaf1ef;
+  color: #2f6f5e;
+}
+.mdp-item.todo .mdp-label {
+  background: #f2f0fb;
+  color: #5b5b9a;
+}
+.mdp-time {
+  flex-shrink: 0;
+  font-size: 12px;
+  color: #2e7d60;
+}
+.mdp-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mdp-src {
+  flex-shrink: 0;
+  font-size: 11.5px;
+  color: var(--zg-text-secondary);
+}
+
+@media (max-width: 760px) {
+  .month-grid {
+    gap: 4px;
+  }
+  .month-cell {
+    min-height: 58px;
+    padding: 4px;
+    border-radius: 8px;
+  }
+  .mc-fest,
+  .mc-lunar {
+    display: none;
+  }
+  .mc-list {
+    flex-direction: row;
+    gap: 3px;
+    margin-top: 2px;
+  }
+  .mc-ev {
+    width: 6px;
+    height: 6px;
+    padding: 0;
+    font-size: 0;
+    border-radius: 50%;
+  }
+  .mc-more {
+    display: none;
+  }
+  .mdp-title {
+    white-space: normal;
   }
 }
 </style>

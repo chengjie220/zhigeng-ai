@@ -78,9 +78,81 @@ export function weekRangeLabel(monday: Date): string {
   return `${fmt(monday)} – ${fmt(sunday)}`
 }
 
-/** 该周属于今年的第几周，用于「本周/下周」判定文案 */
+/** 该日期所在年的第几周，用于「本周/下周」判定文案 */
 export function isSameWeek(a: Date, b: Date): boolean {
   return toISODate(startOfWeek(a)) === toISODate(startOfWeek(b))
+}
+
+// ---------------- 月视图 ----------------
+
+/** 该日期所在月的 1 号 */
+export function startOfMonth(date: Date = new Date()): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1)
+}
+
+/** 相对当前显示月偏移 n 个月（保持 1 号，避免 31 号溢出） */
+export function shiftMonth(anchor: Date, n: number): Date {
+  const d = startOfMonth(anchor)
+  d.setMonth(d.getMonth() + n)
+  return d
+}
+
+/** 月标题：2026年12月 */
+export function monthLabel(anchor: Date): string {
+  return `${anchor.getFullYear()}年${anchor.getMonth() + 1}月`
+}
+
+/** 覆盖该月的所有周（周一 ISO 列表），最多 6 周，用于批量拉数据 */
+export function weeksCoveringMonth(anchor: Date): string[] {
+  const first = startOfMonth(anchor)
+  const last = new Date(anchor.getFullYear(), anchor.getMonth() + 1, 0)
+  const out: string[] = []
+  let cursor = startOfWeek(first)
+  while (cursor <= last) {
+    out.push(toISODate(cursor))
+    cursor = shiftWeek(cursor, 1)
+  }
+  return out
+}
+
+/** 月视图里的一天：比周视图多一个「是否属于当前月」 */
+export interface MonthDay extends WeekDay {
+  inMonth: boolean
+}
+
+/** 生成 6×7 = 42 格，前后月补齐，保证格子数固定不跳动 */
+export function buildMonthDays(
+  anchor: Date,
+  events: CalendarEvent[],
+  today: Date = new Date(),
+): MonthDay[] {
+  const todayISO = toISODate(today)
+  const first = startOfMonth(anchor)
+  const gridStart = startOfWeek(first)
+  const month = first.getMonth()
+
+  const byDate = new Map<string, CalendarEvent[]>()
+  for (const e of events) {
+    if (!byDate.has(e.date)) byDate.set(e.date, [])
+    byDate.get(e.date)!.push(e)
+  }
+
+  const cells: MonthDay[] = []
+  for (let i = 0; i < 42; i += 1) {
+    const d = new Date(gridStart)
+    d.setDate(d.getDate() + i)
+    const iso = toISODate(d)
+    cells.push({
+      date: iso,
+      weekday: WEEKDAY_LABELS[i % 7],
+      dayNum: d.getDate(),
+      isToday: iso === todayISO,
+      isPast: iso < todayISO,
+      inMonth: d.getMonth() === month,
+      events: (byDate.get(iso) ?? []).slice().sort(compareEvent),
+    })
+  }
+  return cells
 }
 
 export { parseISO }
