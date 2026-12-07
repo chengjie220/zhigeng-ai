@@ -870,11 +870,19 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         if best:
             parsed.evidence["audience"] = best
 
-    # application_method：「六、报名方式」这种小标题不是报名方式本身
-    for s in sentences:
+    # application_method：「六、报名方式」本身只是小标题，真正的做法在下一句
+    for idx, s in enumerate(sentences):
         if s.startswith(("来源", "文：", "来稿", "审核")):
             continue
-        if len(s) < 12 or _SUMMARY_SKIP.match(s):
+        heading_only = bool(_HEADING.match(s)) and len(s) < 15
+        if heading_only and _METHOD_CUE.search(s) and idx + 1 < len(sentences):
+            nxt = sentences[idx + 1]
+            if len(nxt) >= 12:
+                parsed.application_method = nxt[:120]
+                parsed.evidence["application_method"] = nxt
+                break
+            continue
+        if len(s) < 12 or heading_only:
             continue
         if _METHOD_CUE.search(s):
             parsed.application_method = s[:120]
