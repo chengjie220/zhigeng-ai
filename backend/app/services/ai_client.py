@@ -577,7 +577,10 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
             extra["所需材料"] = material
 
     elif category == "招投标":
-        subject = _first_group(re.compile(r"(?:项目|采购)\s*[:：]?\s*([^，。；\n]{4,40})"), text)
+        # 必须带冒号：「采购公告」这类标题词不能被当成标的
+        subject = _first_group(
+            re.compile(r"(?:项目名称|采购标的|采购项目名称|项目)\s*[:：]\s*([^，。；\n]{4,40})"), text
+        )
         if subject:
             extra["采购标的"] = subject
         winner = _sentence_with(sentences, re.compile(r"中选候选人|中标人|成交供应商"), 100)
@@ -678,7 +681,7 @@ def extract_key_facts(body: str) -> list[dict[str, str]]:
     seen: set[str] = set()
 
     def add(label: str, value: str | None, evidence: str) -> None:
-        label = (label or "").strip(" 　:：·")
+        label = re.sub(r"^(?:本项目|本次|此次|该|本)", "", (label or "").strip(" 　:：·"))
         if not label or not value or label in seen:
             return
         if len(label) < 2 or not _FACT_LABEL_OK.search(label) or _FACT_LABEL_NO.match(label):
