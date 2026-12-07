@@ -110,6 +110,7 @@ export const CATEGORIES: CategorySpec[] = [
     ],
     fields: [
       { key: 'deadline_date', label: '报名截止', type: 'date' },
+      { key: 'extra.报名时间', label: '报名时间', type: 'text' },
       { key: 'extra.考试时间', label: '考试时间', type: 'text' },
       { key: 'extra.招录单位', label: '招录/招生单位', type: 'text' },
       { key: 'extra.准考证打印', label: '准考证打印', type: 'text' },
@@ -191,7 +192,9 @@ export const CATEGORIES: CategorySpec[] = [
       { key: 'extra.考试时间', label: '考试时间', type: 'text' },
       { key: 'extra.考试地点', label: '考试地点', type: 'text' },
       { key: 'extra.准考证打印', label: '准考证打印', type: 'text' },
+      { key: 'extra.成绩查询', label: '成绩查询', type: 'text' },
       { key: 'audience', label: '参考对象', type: 'list' },
+      { key: 'requirements', label: '所需证件', type: 'list' },
     ],
   },
   {

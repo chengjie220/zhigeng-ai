@@ -159,8 +159,112 @@ def validate_evidence(parsed: ParsedNotice, body: str) -> ParsedNotice:
 # ---------------- 规则降级提取 ----------------
 
 _SENT_SPLIT = re.compile(r"[。！？；\n]")
-# 版面元信息行：来源/审核/发布时间之类，抽字段时应跳过
-_META_PREFIX = ("来源", "文：", "来稿", "发布时间", "审核", "编辑", "责任编辑", "浏览", "上一条", "下一条", "上一篇", "下一篇")
+# 版面元信息行：日期/来源/审核/分享到 之类，抄进摘要、字段或材料全是噪音。
+# 原来只挡「来源/审核」，考试院这类页面开头是「日期：2026/12/7 10:26:37 | 来源：…」，
+# 整行被当成摘要。
+_META_LINE = re.compile(
+    r"^\s*(?:日期|发布时间|更新时间|时间|来源|分享到|分享|编辑|责任编辑|审核|校对|"
+    r"排版|供稿|供稿单位|撰稿|摄影|阅读|点击|浏览|字号|打印|关闭|上一篇|下一篇|"
+    r"上一条|下一条|附件|相关阅读|当前位置|您现在的位置|栏目|标签|作者|文：|来稿)\s*[:：]?"
+)
+_META_INLINE = re.compile(
+    r"(?:日期|发布时间|更新时间)\s*[:：]\s*20\d{2}[/\-.]\d{1,2}[/\-.]\d{1,2}[^|｜\n]{0,8}[|｜]\s*来源"
+)
+# 「标签：值」——公众号和考试院公告大量用这种结构，且常被换行拆开
+_LABEL_ONLY = re.compile(r"^[\u4e00-\u9fa5A-Za-z（）()·/]{2,16}\s*[:：]\s*$")
+_LABEL_VALUE = re.compile(r"^([\u4e00-\u9fa5A-Za-z（）()·/]{2,16})\s*[:：]\s*(.+)$")
+_URL = re.compile(r"https?://[^\s，。；、）)】]+")
+
+
+def _is_meta(sentence: str) -> bool:
+    """页眉页脚式的元信息：不能当摘要、依据或材料。"""
+    text = (sentence or "").strip()
+    if not text:
+        return True
+    if _META_INLINE.search(text):
+        return True
+    return bool(_META_LINE.match(text))
+
+
+def _clip(text: str, limit: int) -> str:
+    """截断到 limit 字，尽量在标点处收尾。
+
+    结果必须是原文子串——证据校验要把值丢回正文里逐字找，自己拼省略号会让整条作废。
+    """
+    text = (text or "").strip()
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    for sep in ("，", "、", "；", "：", "。"):
+        idx = cut.rfind(sep)
+        if idx >= limit * 0.6:
+            return cut[:idx]
+    return cut
+
+
+def _is_date_only(sentence: str) -> bool:
+    """整句只有日期/时分（如「2026年12月9日8:00—11日17:00」），不能当摘要。"""
+    rest = _DATE_TOKEN.sub("", sentence or "")
+    rest = _TIME.sub("", rest)
+    rest = re.sub(r"[\s:：.．\-—－–~～至到、，。；()（）年月日]", "", rest)
+    return len(rest) < 6
+
+
+def _date_window(text: str) -> str:
+    """取一句里的日期区间，保留原文写法：2026年12月5日至12月6日。"""
+    tokens = list(_DATE_TOKEN.finditer(text or ""))
+    if not tokens:
+        return ""
+    start, end = tokens[0].start(), tokens[-1].end()
+    if len(tokens) == 1:
+        after = _TIME.search(text[end : end + 6])
+        if after:
+            end = end + after.end()
+    return text[start:end].strip()
+
+
+def _labeled_values(sentences: list[str]) -> list[tuple[str, str]]:
+    """把「标签：值」句拆成 (标签, 值)，供按标签名取值。"""
+    out: list[tuple[str, str]] = []
+    for s in sentences:
+        m = _LABEL_VALUE.match(s)
+        if m and not _is_meta(s):
+            out.append((m.group(1).strip(), m.group(2).strip()))
+    return out
+
+
+def _label_value(
+    sentences: list[str],
+    pattern: re.Pattern[str],
+    mode: str = "window",
+    limit: int = 100,
+) -> str | None:
+    """按标签名取值：mode=window 取里面的日期区间，mode=text 取标签后的整段。"""
+    for label, value in _labeled_values(sentences):
+        if not pattern.match(label):
+            continue
+        if mode == "window":
+            window = _date_window(value)
+            if window:
+                return window
+        if value:
+            return _clip(value, limit)
+    return None
+
+
+def _method_snippet(sentence: str, limit: int = 160) -> str:
+    """报名方式取一句，但以网址为中心：从「登录/通过」起，带上网址后的一小段操作说明。"""
+    m = _URL.search(sentence)
+    if not m:
+        return _clip(sentence, limit)
+    start = 0
+    for kw in ("登录", "通过", "请于", "网址", "平台", "系统"):
+        idx = sentence.rfind(kw, 0, m.start())
+        if idx > 0:
+            start = idx
+            break
+    end = min(len(sentence), m.end() + 40)
+    return _clip(sentence[start:end], limit)
 # 截止提示词：除了「截止/请于」这类直白写法，还要认「申请时间：即日起至7月20日」
 # 这种只写流程名、不写「截止」二字的表述（招生简章、申报通知里极常见）。
 # 「申请时间」必须带上「时间/日期/期限」才收，否则「申请条件：2026年应届」会被误当截止。
@@ -188,6 +292,13 @@ _SUMMARY_CUE = re.compile(
     r"报名|招聘|公告|通知|开展|组织|申报|评选|公示|截止|录取|招录|考试|讲座|活动|遴选|选拔|"
     r"比选|招募|征集|培训|比赛|大赛|竞赛|论坛|座谈|宣讲|评审|举办|面向"
 )
+# 通知开头常见的「现将…」「将于…」，比关键词更能代表整篇在说什么
+_SUMMARY_LEAD = re.compile(r"将于|现将|现将有关|通知如下|公告如下|有关事项|为确保|组织开展|决定")
+# 称呼语不算摘要内容
+_SALUTATION = re.compile(
+    r"^(?:各学院|各部门|各单位|各二级学院|全校师生|全校同学|各位同学|同学们|"
+    r"各位老师|老师们|各部门负责人)\s*[:：]\s*"
+)
 _CATEGORY_RULES = [
     ("公示", re.compile(r"公示|拟获奖|拟推荐|名单公示|异议")),
     # 「XX项目采购公告」是招投标，哪怕标题里带着「创新创业学院」——
@@ -212,7 +323,9 @@ _CATEGORY_RULES = [
     # 考研先于「考试安排」命中，避免研究生招生考试被误判成普通考试
     ("升学就业", re.compile(
         r"考研|研究生招生|硕士研究生|推免|考公|公务员|国考|省考|选调生|"
-        r"事业单位|事业编|招考|招录|招聘|校招|报名确认"
+        r"事业单位|事业编|招考|招录|招聘|校招|报名确认|"
+        # 高考/征集志愿/录取也是升学，不补进来会被下面的「志愿」判成实践
+        r"高考|征集志愿|志愿填报|录取|招生章程|自主招生"
     )),
     ("考试安排", re.compile(r"四六级|口语考试|考试|期中|期末|准考证|考室|候考")),
     ("选课成绩", re.compile(r"选课|成绩|课表|选修课|通识|慕课|智慧树|尔雅|重修|学分")),
@@ -226,7 +339,8 @@ _CATEGORY_RULES = [
         r"启智计划|萤火虫计划|项目申报|结题验收"
     )),
     ("奖惩处分", re.compile(r"处分|违纪|警告|表彰|奖励|评优|荣誉称号")),
-    ("实践", re.compile(r"志愿|社会实践|三下乡|支教|服务队|实习|实践活动|劳动教育")),
+    # 单独的「志愿」会把「征集志愿填报」抢走，必须带否定断言
+    ("实践", re.compile(r"志愿服务|志愿(?!填报|征集)|社会实践|三下乡|支教|服务队|实习|实践活动|劳动教育")),
     # 学生组织自己的活动：招新、换届、总结/动员大会。
     # 这类标题常带「科创」「工作室」，必须在创新创业之后但先于泛化的「活动」接住，
     # 否则会落到「其他通知」进「新发现」组。
@@ -240,19 +354,37 @@ _CATEGORY_RULES = [
     )),
 ]
 _AUDIENCE_RULES = [
+    # 考试类通知的对象是考生，必须排在「教师」前面：
+    # 「教师资格考试」标题里带「教师」二字，先命中会把考生写成教师
+    ("考生", re.compile(r"考生|应试人员|参考人员")),
+    ("应届毕业生", re.compile(r"应届毕业生|应届生")),
     ("在校本科生", re.compile(r"本科生")),
     ("在校研究生", re.compile(r"研究生")),
     ("全校学生", re.compile(r"全校学生|全体学生|在校学生|在校生")),
     ("全校师生", re.compile(r"全校师生|全体师生|师生")),
-    # 只认「教师/教职工/各位老师」：正文里的人名「白老师」不是受众
-    ("教师", re.compile(r"教师|教职工|各位老师|全体老师|老师们")),
+    # 「教师资格」「招聘教师」里的「教师」是考试名/岗位，不是对象；
+    # 也不收裸「老师」——联系人「白老师」不是受众
+    ("教师", re.compile(r"(?<![招聘资])教师(?!资格|招聘|招考|考试|岗位|编制|节)|教职工|各位老师|全体老师")),
+    ("应聘人员", re.compile(r"应聘人员|求职者|应聘者|报考人员")),
 ]
-_METHOD_CUE = re.compile(r"报名方式|报名渠道|提交至|报送至|发送至|现场报名|扫码报名|报名邮箱|通过.{0,12}报名")
+# 报名方式不只写「报名方式」四个字：考试院/公众号更常说「登录××平台、网址」
+_METHOD_CUE = re.compile(
+    r"报名方式|报名渠道|提交至|报送至|发送至|现场报名|扫码报名|报名邮箱|"
+    r"登录|网址|网站|平台|系统|入口|填报|上传|通过.{0,12}报名"
+)
 # 材料清单的线索：「提交/携带/材料/复印件」，以及资格审查里常见的「须提供」。
 # 单用「要求」「条件」会把「二、供应商资格和资质要求：」这种小标题当成材料。
-_REQUIRE_CUE = re.compile(r"须提供|需提供|应提交|提交|携带|材料|复印件|加盖|上传|填报")
+_REQUIRE_CUE = re.compile(
+    r"须提供|需提供|应提交|提交|携带|材料|复印件|加盖|上传|填报|"
+    r"证件|原件|证明|报名表|申请表|照片|身份证"
+)
+# 纪律条款、违规处理不是报名材料，命中就整句丢弃
+_REQUIRE_SKIP = re.compile(r"纪律|违规|违纪|处分|处理办法|处罚|禁止|虚假")
 # 材料类句子的强特征：带这些词的才算「要准备的东西」
-_MATERIAL_CUE = re.compile(r"材料|复印件|证件|证书|证明|附件|报名表|申请表|表格|加盖|原件|扫描件|照片")
+_MATERIAL_CUE = re.compile(
+    r"材料|复印件|证件|证书|证明|附件|报名表|申请表|表格|加盖|原件|扫描件|照片|"
+    r"身份证|作品|论文|报告|计划书|简历|推荐信"
+)
 # 章节小标题不参与摘要与材料抽取
 _HEADING = re.compile(r"^[一二三四五六七八九十]{1,3}\s*[、.．]|^\d{1,2}\s*[、.．]|^（[一二三四五六七八九十\d]{1,3}）")
 # 编号条目（不论长短）都不当摘要：它们只讲一个点，拼不成概述
@@ -264,8 +396,26 @@ MAX_SUMMARY = 100
 
 
 def _sentences(body: str) -> list[str]:
-    parts = _SENT_SPLIT.split(body or "")
-    return [p.strip() for p in parts if p and p.strip()]
+    """切句，并把被换行拆开的「标签：值」重新接上。
+
+    公众号与考试院公告常写成：
+        准考证下载打印时间：
+        2026年11月30日至12月6日
+    只按换行切，会得到一句「有标签没值」和一句「只有日期」，任何字段都取不到。
+    「考生须按规定持」+「有效身份证件原件」这类断句同理。
+    """
+    parts = [p.strip() for p in _SENT_SPLIT.split(body or "") if p and p.strip()]
+    merged: list[str] = []
+    for part in parts:
+        prev = merged[-1] if merged else ""
+        if prev and not _is_meta(prev) and (
+            _LABEL_ONLY.match(prev)
+            or (len(prev) <= 24 and prev.endswith(("持", "须持", "携带", "凭", "需提交")))
+        ):
+            merged[-1] = f"{prev}{part}"
+        else:
+            merged.append(part)
+    return merged
 
 
 def _deadline_date_in(text: str) -> str | None:
@@ -278,7 +428,9 @@ def _deadline_date_in(text: str) -> str | None:
     """
     tokens = [m.group(0) for m in _DATE_TOKEN.finditer(text)]
     if len(tokens) >= 2 and _RANGE_CUE.search(text):
-        return parse_cn_date(tokens[-1])
+        # 区间末端常省略年份（2026年11月30日至12月6日），沿用起始日期的年份
+        head = re.search(r"(20\d{2})\s*[年./-]", text)
+        return parse_cn_date(tokens[-1], default_year=int(head.group(1)) if head else None)
     if len(tokens) == 1 and _RANGE_CUE.search(text):
         end_day = _END_DAY.search(text)
         base = parse_cn_date(tokens[0])
@@ -314,7 +466,7 @@ def _sentence_with(sentences: list[str], cue: re.Pattern[str], limit: int = 80) 
     否则「讲座时间」会匹配到「发布时间：2026年11月30日」，把发布日当成活动时间。
     """
     for s in sentences:
-        if s.startswith(_META_PREFIX):
+        if _is_meta(s):
             continue
         if cue.search(s):
             return s[:limit]
@@ -460,7 +612,17 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
             extra["主办单位"] = host
 
     elif category == "升学就业":
-        exam_time = _sentence_with(sentences, re.compile(r"考试时间|笔试时间|初试时间|面试时间"), 90)
+        # 报名/填报窗口比单个截止日更好用（起止都能看到）
+        window = _label_value(
+            sentences,
+            re.compile(r"^(?:网上报名|报名|填报|征集志愿填报|申报|确认)时间$"),
+            mode="window",
+        )
+        if window:
+            extra["报名时间"] = window
+        exam_time = _label_value(
+            sentences, re.compile(r"^(?:考试|笔试|初试|面试)时间$"), mode="window"
+        ) or _sentence_with(sentences, re.compile(r"考试时间|笔试时间|初试时间|面试时间"), 90)
         if exam_time:
             extra["考试时间"] = exam_time
         unit = _first_group(
@@ -539,32 +701,67 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
             extra["发布单位"] = unit
 
     elif category == "考试安排":
-        exam_time = _sentence_with(sentences, re.compile(r"考试时间|举行|开考"), 90)
+        # 公告最规范的写法是「标签：值」（面试时间：…），先按标签取，取不到再看整句
+        exam_time = _label_value(
+            sentences,
+            re.compile(r"^(?:考试|面试|笔试|机考|考核|测试)时间$|^考试日期$|^考试安排$"),
+            mode="window",
+        )
+        if not exam_time:
+            for s in sentences:
+                if re.search(r"将于|定于|举行|开考", s) and _date_window(s):
+                    exam_time = _date_window(s)
+                    break
         if exam_time:
             extra["考试时间"] = exam_time
         # 征集志愿、补考报名这类，主体动作是「填报」而不是「考试」；
         # 优先取带具体日期的那句，别把「一、征集志愿填报时间」这种小标题当内容。
-        # 原文常把「填报时间为」和日期断成两句，这里往后并一句再判断。
-        fill_time = None
-        for i, s in enumerate(sentences):
-            if "填报" not in s:
-                continue
-            merged = s
-            if not _DATE_TOKEN.search(merged) and i + 1 < len(sentences):
-                merged = f"{s}{sentences[i + 1]}"
-            if _DATE_TOKEN.search(merged):
-                fill_time = merged[:100]
-                break
+        fill_time = _label_value(
+            sentences, re.compile(r"^(?:征集志愿|志愿|补考|报名)?填报(?:时间|日期)$"), mode="window"
+        )
         if not fill_time:
-            fill_time = _sentence_with(sentences, re.compile(r"填报时间|填报日期|志愿填报"), 100)
+            for i, s in enumerate(sentences):
+                if "填报" not in s:
+                    continue
+                merged = s
+                if not _DATE_TOKEN.search(merged) and i + 1 < len(sentences):
+                    merged = f"{s}{sentences[i + 1]}"
+                if _DATE_TOKEN.search(merged):
+                    fill_time = merged[:100]
+                    break
         if fill_time:
             extra["填报时间"] = fill_time
-        place = _sentence_with(sentences, re.compile(r"考试地点|考点|教学楼"), 90)
+        place = _label_value(
+            sentences,
+            re.compile(r"^(?:考试|面试|笔试|机考)地点$|^考点$|^考场$|^考试地址$"),
+            mode="text",
+            limit=90,
+        )
+        if not place:
+            # 「以准考证为准」这类句子里的「考点」不是地点，必须带「地点/设为/教学楼」
+            for s in sentences:
+                if re.search(r"(?:考试|面试|笔试)地点|考点(?:设|为|：|:)|考场(?:设|为|：|:)|教学楼", s):
+                    place = _clip(s, 90)
+                    break
         if place:
             extra["考试地点"] = place
-        admission = _sentence_with(sentences, re.compile(r"准考证|打印"), 100)
+        admission = _label_value(
+            sentences, re.compile(r"^准考证(?:下载)?(?:打印)?(?:时间)?$"), mode="window"
+        )
+        if not admission:
+            for s in sentences:
+                if "准考证" in s and _date_window(s):
+                    admission = _date_window(s)
+                    break
+        if not admission:
+            admission = _sentence_with(sentences, re.compile(r"准考证|打印"), 100)
         if admission:
             extra["准考证打印"] = admission
+        score = _label_value(
+            sentences, re.compile(r"^(?:成绩|结果)(?:查询|公布)(?:时间|日期)?$"), mode="window"
+        )
+        if score:
+            extra["成绩查询"] = score
 
     elif category == "选课成绩":
         task = _sentence_with(sentences, re.compile(r"务必|选修课学习|完成课程|成绩"), 100)
@@ -701,33 +898,39 @@ def extract_key_facts(body: str) -> list[dict[str, str]]:
         seen.add(label)
         facts.append({"label": label, "value": value, "evidence": evidence[:160]})
 
-    # 1) 「标签：值」行——成本最低、准确率最高
-    for line in (body or "").split("\n"):
-        m = _FACT_LINE.match(line.strip())
-        if not m:
-            continue
-        add(m.group(1), _clean_fact_value(m.group(2)), line.strip())
-
-    # 2) 时间名词直接跟日期，没有冒号
+    # 逐句扫：切句时已经把「标签：」「值」这种被换行拆开的接回去了
     for sentence in _sentences(body):
-        if "发布时间" in sentence:
+        if _is_meta(sentence):
             continue
-        for m in _FACT_TIME_NOUN.finditer(sentence):
-            add(m.group(1), _time_fact_value(sentence, m.end()), sentence)
+        m = _FACT_LINE.match(sentence)
+        if m:
+            add(m.group(1), _clean_fact_value(m.group(2)), sentence)
+        # 时间名词直接跟日期，没有冒号
+        for tm in _FACT_TIME_NOUN.finditer(sentence):
+            add(tm.group(1), _time_fact_value(sentence, tm.end()), sentence)
 
     return facts[: MAX_FACTS * 2]
 
 
 def _fact_duplicated(extra: dict[str, Any], label: str, value: str) -> bool:
-    """已有字段和这条通用信息说的是同一件事时不要再加一行。"""
+    """已有字段和这条通用信息说的是同一件事时不要再加一行。
+
+    两种判重：键名互为子串（时间 / 讲座时间），或值互相包含
+    （「准考证打印」与「准考证下载打印时间」是同一天，键名却对不上）。
+    """
     nv = _normalize(value)
+    if not nv:
+        return True
     for key, existing in extra.items():
         if not isinstance(existing, str) or not existing:
             continue
-        if key in label or label in key:
-            ne = _normalize(existing)
-            if ne and (ne in nv or nv in ne):
-                return True
+        ne = _normalize(existing)
+        if not ne:
+            continue
+        if ne in nv or nv in ne:
+            return True
+        if (key in label or label in key) and (ne in nv or nv in ne):
+            return True
     return False
 
 
@@ -788,34 +991,47 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
             parsed.deadline_date = period_end
             parsed.evidence["deadline_date"] = str(parsed.extra.get("公示期", ""))
 
-    # summary：优先取带通知实义的句子，其次取第一句有内容的句子，限 100 字
-    skip_prefix = ("来源", "文：", "来稿", "发布时间", "审核", "通知公告")
+    # summary：优先取「现将/将于…」这类引导句，其次取带通知实义的一句
     loose_title = _loose(title)
     candidates = [
         s for s in sentences
         if len(s) >= 8
-        and not s.startswith(skip_prefix)
+        and not _is_meta(s)
         and not (parse_cn_date(s) and len(s) < 25)
+        and not _is_date_only(s)
         # 正文开头常把标题再贴一遍，不能当摘要
         and not (loose_title and _loose(s) in loose_title)
         # 「四、报名时间、比选时间及相关要求」「1.报名时间：…」这类标题与条目
         # 都不是摘要，条目里只有单点信息，读起来像清单
         and not _SUMMARY_SKIP.match(s)
     ]
-    # 优先选带通知实义的一句；都没有才退回第一段
-    chosen = next((s for s in candidates if _SUMMARY_CUE.search(s)), None)
+    # 引导句优先，但「现将有关事项通知如下」这种过场句只有十几个字，
+    # 单独当摘要等于什么都没说——要求够长或带日期才算
+    chosen = next(
+        (
+            s
+            for s in candidates
+            if _SUMMARY_LEAD.search(s) and (len(s) >= 20 or _DATE_TOKEN.search(s))
+        ),
+        None,
+    )
+    if not chosen:
+        chosen = next((s for s in candidates if _SUMMARY_CUE.search(s)), None)
     if not chosen:
         chosen = next((s for s in candidates if len(s) >= 15), None) or (
             candidates[0] if candidates else None
         )
     if chosen:
-        parsed.summary = (chosen[:MAX_SUMMARY] + "…") if len(chosen) > MAX_SUMMARY else chosen
+        # 开头常是「各学院：」「全校同学：」这类称呼，摘要里去掉更像概述
+        chosen = _SALUTATION.sub("", chosen)
+        clipped = _clip(chosen, MAX_SUMMARY)
+        parsed.summary = f"{clipped}…" if len(clipped) < len(chosen) else clipped
     if not parsed.summary:
         parsed.summary = (title[:MAX_SUMMARY] + "…") if len(title) > MAX_SUMMARY else title
 
     # deadline：只在含截止提示的句子里找日期，且与发布日期区分
     for idx, s in enumerate(sentences):
-        if "发布时间" in s:
+        if _is_meta(s) or "发布时间" in s:
             continue
         if not _DEADLINE_CUE.search(s):
             continue
@@ -863,52 +1079,67 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         # 证据取包含对象关键词的最长句子，跳过来源/审核等元信息行
         best = ""
         for s in sentences:
-            if s.startswith(("来源", "文：", "来稿", "审核")):
+            if _is_meta(s):
                 continue
             if any(p.search(s) for _, p in _AUDIENCE_RULES) and len(s) > len(best):
                 best = s
         if best:
             parsed.evidence["audience"] = best
 
-    # application_method：「六、报名方式」本身只是小标题，真正的做法在下一句
-    for idx, s in enumerate(sentences):
-        if s.startswith(("来源", "文：", "来稿", "审核")):
+    # application_method：带网址的那句最具体，优先于「报名方式：」这类概括句；
+    # 「六、报名方式」本身只是小标题，真正的做法在下一句
+    method = ""
+    for s in sentences:
+        if _is_meta(s) or len(s) < 8 or (_HEADING.match(s) and len(s) < 15):
             continue
-        heading_only = bool(_HEADING.match(s)) and len(s) < 15
-        if heading_only and _METHOD_CUE.search(s) and idx + 1 < len(sentences):
-            nxt = sentences[idx + 1]
-            if len(nxt) >= 12:
-                parsed.application_method = nxt[:120]
-                parsed.evidence["application_method"] = nxt
-                break
-            continue
-        if len(s) < 12 or heading_only:
-            continue
-        if _METHOD_CUE.search(s):
-            parsed.application_method = s[:120]
-            parsed.evidence["application_method"] = s
+        if _URL.search(s) and _METHOD_CUE.search(s):
+            method = _method_snippet(s)
             break
+    if not method:
+        for idx, s in enumerate(sentences):
+            if _is_meta(s) or len(s) < 8:
+                continue
+            heading_only = bool(_HEADING.match(s)) and len(s) < 15
+            if heading_only and _METHOD_CUE.search(s) and idx + 1 < len(sentences):
+                nxt = sentences[idx + 1]
+                if len(nxt) >= 12:
+                    method = _method_snippet(nxt)
+                    break
+                continue
+            if heading_only or len(s) < 12:
+                continue
+            if _METHOD_CUE.search(s):
+                method = _method_snippet(s)
+                break
+    if method:
+        parsed.application_method = method
+        parsed.evidence["application_method"] = method
 
     # requirements：先挑真正讲材料的句子（材料/复印件/证件/附件/表），
-    # 「每次付款前乙方应提交发票」这类虽然含「提交」，但不是学生要准备的东西
-    def _pick_requirements(require_strong: bool) -> list[str]:
-        out: list[str] = []
-        for s in sentences:
-            if len(s) < 8 or (_HEADING.match(s) and len(s) < 24):
-                continue
-            # 弱线索兜底时更要挑：编号条目多是流程提示，不是要准备的材料
-            if not require_strong and (_SUMMARY_SKIP.match(s) or len(s) < 15):
-                continue
-            if not _REQUIRE_CUE.search(s):
-                continue
-            if require_strong and not _MATERIAL_CUE.search(s):
-                continue
-            out.append(s[:120])
-            if len(out) >= 5:
-                break
-        return out
+    # 「每次付款前乙方应提交发票」「违反考试纪律」这类不是要准备的东西
+    # 只收真正点了「材料类名词」的句子：宁可留空写「待核实」，
+    # 也不把「登录平台填报」「乙方应提交发票」这类流程/合同条款当成学生要准备的材料
+    for s in sentences:
+        if len(s) < 8 or _is_meta(s) or _REQUIRE_SKIP.search(s):
+            continue
+        if _HEADING.match(s) and len(s) < 24:
+            continue
+        if not (_REQUIRE_CUE.search(s) and _MATERIAL_CUE.search(s)):
+            continue
+        item = _clip(s, 120)
+        if item and item not in parsed.requirements:
+            parsed.requirements.append(item)
+        if len(parsed.requirements) >= 5:
+            break
 
-    parsed.requirements = _pick_requirements(True) or _pick_requirements(False)
+    # 考试类通知没有「报名」环节：能执行的截止日就是准考证打印的最后一天
+    if parsed.category == "考试安排" and not parsed.deadline_date:
+        window = parsed.extra.get("准考证打印")
+        if isinstance(window, str):
+            end = _latest_date(window)
+            if end:
+                parsed.deadline_date = end
+                parsed.evidence["deadline_date"] = window
 
     # 通用关键信息：分类专属字段优先，这里只补空缺
     merge_key_facts(parsed.extra, facts)

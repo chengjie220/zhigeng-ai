@@ -225,3 +225,72 @@ def test_time_24_00_is_not_read_as_04_00():
     parsed = rule_extract("征集通知", "作品征集截止时间为2026年9月30日24:00。", "2026-07-08")
     assert parsed.deadline_date == "2026-09-30"
     assert parsed.deadline_time is None
+
+
+# ---------------- 标签取值、元信息过滤、对象纠偏 ----------------
+
+def test_summary_skips_header_meta_and_title():
+    """页眉「日期：… | 来源：…」不能当摘要，也不能退化成标题。"""
+    body = (
+        "日期：2026/12/7 10:26:37 | 来源：四川省教育考试院\n"
+        "2026年下半年中小学教师资格考试（面试）将于12月5日至6日举行，"
+        "为确保本次面试顺利实施，现将有关事宜公告如下。"
+    )
+    parsed = rule_extract(
+        "四川省2026年下半年中小学教师资格考试（面试）考前公告", body, "2026-11-29"
+    )
+    assert "来源" not in (parsed.summary or "")
+    assert parsed.summary != "四川省2026年下半年中小学教师资格考试（面试）考前公告"
+    assert "将于12月5日至6日举行" in (parsed.summary or "")
+
+
+def test_exam_audience_is_candidate_not_teacher():
+    """「教师资格考试」里的「教师」是考试名，对象是考生。"""
+    parsed = rule_extract(
+        "四川省2026年下半年中小学教师资格考试（面试）考前公告",
+        "考生须于12月5日至6日参加面试。",
+        "2026-11-29",
+    )
+    assert parsed.audience == ["考生"]
+
+
+def test_exam_fields_from_labels_and_print_deadline():
+    """标签与值被换行拆开时也要取到；考试类没有报名环节，截止取准考证打印末日。"""
+    body = (
+        "一、时间安排\n准考证下载打印时间：\n2026年11月30日至12月6日。\n"
+        "面试时间：\n2026年12月5日至12月6日（具体时间及考点信息以准考证为准）。\n"
+        "成绩查询时间：\n2027年1月8日。"
+    )
+    parsed = rule_extract(
+        "四川省2026年下半年中小学教师资格考试（面试）考前公告", body, "2026-11-29"
+    )
+    assert parsed.category == "考试安排"
+    assert parsed.extra["准考证打印"] == "2026年11月30日至12月6日"
+    assert parsed.extra["考试时间"] == "2026年12月5日至12月6日"
+    assert parsed.extra["成绩查询"] == "2027年1月8日"
+    assert parsed.deadline_date == "2026-12-06"
+
+
+def test_volunteer_filling_uses_range_end_and_platform():
+    """「征集志愿」属升学就业，不是志愿服务；报名方式要带上网址。"""
+    body = (
+        "本次征集志愿填报时间为2026年12月9日8:00—11日17:00。"
+        "符合条件的考生应在规定时间内登录四川省教育考试考生综合服务平台"
+        "（网址：https://ks.sceea.cn），选择“成人高考”点击“征集志愿填报”。"
+    )
+    parsed = rule_extract("关于做好2026年成人高考征集志愿填报工作的通知", body, "2026-12-07")
+    assert parsed.category == "升学就业"
+    assert parsed.deadline_date == "2026-12-11"
+    assert parsed.deadline_time == "17:00"
+    assert "ks.sceea.cn" in (parsed.application_method or "")
+    assert parsed.requirements == []
+
+
+def test_discipline_clause_is_not_material():
+    body = (
+        "考试过程中有违反考试纪律或提供虚假信息的，将按照《国家教育考试违规处理办法》处理。"
+        "考生须持有效身份证件原件参加考试。"
+    )
+    parsed = rule_extract("某考试公告", body, "2026-11-29")
+    assert all("纪律" not in item for item in parsed.requirements)
+    assert any("身份证件" in item for item in parsed.requirements)
