@@ -1,4 +1,6 @@
 """信息源查询、探测、添加与移除 API。"""
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
@@ -12,6 +14,17 @@ from app.services.source_discovery import probe_url
 
 router = APIRouter()
 
+# 库里存的是 naive UTC，直接格式化会让用户看到早 8 小时的时间（以为是上午采的）
+CST = timezone(timedelta(hours=8))
+
+
+def _fmt_sync_time(dt: datetime | None) -> str | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(CST).strftime("%Y-%m-%d %H:%M")
+
 
 def _to_item(s: Source, notice_count: int = 0) -> SourceItem:
     return SourceItem(
@@ -19,7 +32,7 @@ def _to_item(s: Source, notice_count: int = 0) -> SourceItem:
         name=s.name,
         url=s.url,
         content_types=s.content_types or "",
-        last_synced_at=s.last_synced_at.strftime("%Y-%m-%d %H:%M") if s.last_synced_at else None,
+        last_synced_at=_fmt_sync_time(s.last_synced_at),
         enabled=s.enabled,
         is_custom=bool(s.is_custom),
         notice_count=notice_count,
@@ -101,12 +114,18 @@ def delete_source(source_id: int, db: Session = Depends(get_db)):
 
 
 @router.post("/sources/{source_id}/sync")
-def sync_single_source(source_id: int, db: Session = Depends(get_db)):
-    """立即同步单个信息源，不用等下一轮定时任务。"""
+def sync_single_source(
+    source_id: int, max_articles: int = 30, db: Session = Depends(get_db)
+):
+    """立即同步单个信息源，不用等下一轮定时任务。
+
+    max_articles 供「刚加完来源」时先抓最近十几条，让用户几秒内看到内容；
+    剩余条目与后续更新交给定时同步补齐。
+    """
     source = db.get(Source, source_id)
     if source is None:
         raise HTTPException(status_code=404, detail="信息源不存在")
     # 延迟导入，避免 API 与同步编排互相引用
     from app.services.sync import sync_source
 
-    return sync_source(db, source)
+    return sync_source(db, source, max_articles=max(1, min(int(max_articles), 50)))

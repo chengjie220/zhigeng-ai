@@ -2,7 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import EmptyState from '@/components/EmptyState.vue'
-import { createSource, deleteSource, getSources, probeSourceUrl } from '@/api/sources'
+import { createSource, deleteSource, getSources, probeSourceUrl, syncSource } from '@/api/sources'
 import type { SourceItem, SourceProbeResult } from '@/types/notice'
 import {
   addSourceToSubscription,
@@ -26,6 +26,8 @@ const probeResult = ref<SourceProbeResult | null>(null)
 const formName = ref('')
 const formUrl = ref('')
 const submitting = ref(false)
+/** 正在同步的来源 id，用于把卡片上的按钮切成「同步中…」 */
+const syncingId = ref<number | null>(null)
 
 async function load() {
   loading.value = true
@@ -133,7 +135,19 @@ async function submitAdd() {
     addSourceToSubscription(created.id)
     subscribedMap.value = { ...subscribedMap.value, [created.id]: true }
     dialogVisible.value = false
-    ElMessage.success('已添加信息源')
+    // 加完立刻抓最近十几条：定时任务 6 小时才跑一轮，等不起
+    ElMessage.info('已添加，正在采集该站点的通知…')
+    syncingId.value = created.id
+    try {
+      const r = await syncSource(created.id, 12)
+      if (r.error) ElMessage.warning(`已添加，但首次采集失败：${r.error}`)
+      else ElMessage.success(`已采集 ${r.found ?? 0} 条，新增 ${r.added ?? 0} 条`)
+    } catch {
+      ElMessage.warning('已添加，首次采集超时，可点卡片上的「立即同步」重试')
+    } finally {
+      syncingId.value = null
+    }
+    await load()
   } catch (e) {
     const message = e instanceof Error ? e.message : '添加失败，请稍后重试'
     ElMessage.error(message)
@@ -142,7 +156,58 @@ async function submitAdd() {
   }
 }
 
-onMounted(load)
+/** 手动同步单个来源（定时任务之外的即时补采） */
+async function onSync(s: SourceItem) {
+  syncingId.value = s.id
+  try {
+    const r = await syncSource(s.id, 15)
+    if (r.error) ElMessage.warning(`采集失败：${r.error}`)
+    else ElMessage.success(`${s.name}：发现 ${r.found ?? 0} 条，新增 ${r.added ?? 0} 条`)
+    await load()
+  } catch (e) {
+    ElMessage.error(e instanceof Error ? e.message : '同步失败，请稍后重试')
+  } finally {
+    syncingId.value = null
+  }
+}
+
+/** 超过这个小时数没同步，就认为该补一轮 */
+const AUTO_SYNC_GAP_HOURS = 3
+/** 页面级节流，避免每次刷新都触发抓取 */
+const AUTO_SYNC_KEY = 'zhigeng_auto_sync_at'
+let autoSyncing = false
+
+async function autoCatchUp() {
+  if (autoSyncing) return
+  const targets = sources.value.filter((s) => {
+    if (s.enabled === false) return false
+    if (!s.last_synced_at) return true
+    const t = new Date(s.last_synced_at.replace(' ', 'T')).getTime()
+    return Number.isFinite(t) && Date.now() - t > AUTO_SYNC_GAP_HOURS * 3600 * 1000
+  })
+  if (!targets.length) return
+  const last = Number(localStorage.getItem(AUTO_SYNC_KEY) || 0)
+  if (Date.now() - last < 30 * 60 * 1000) return
+  localStorage.setItem(AUTO_SYNC_KEY, String(Date.now()))
+  autoSyncing = true
+  try {
+    // 只补最旧的两个，避免一次开页就长时间占用
+    for (const s of targets.slice(0, 2)) {
+      syncingId.value = s.id
+      await syncSource(s.id, 8).catch(() => null)
+    }
+  } finally {
+    syncingId.value = null
+    autoSyncing = false
+    await load()
+  }
+}
+
+onMounted(async () => {
+  await load()
+  // 后台定时线程依赖服务常驻；容器休眠期间不会跑，所以打开页面时顺手补采一次
+  void autoCatchUp()
+})
 </script>
 
 <template>
@@ -200,7 +265,20 @@ onMounted(load)
             <a class="source-url" :href="s.url" target="_blank" rel="noopener">
               {{ s.url }} ↗
             </a>
-            <button type="button" class="link-remove" @click="onRemove(s)">移除</button>
+            <div class="source-foot-actions">
+              <span class="source-sync-at">
+                {{ s.last_synced_at ? `上次同步 ${s.last_synced_at}` : '尚未同步' }}
+              </span>
+              <button
+                type="button"
+                class="link-sync"
+                :disabled="syncingId === s.id"
+                @click="onSync(s)"
+              >
+                {{ syncingId === s.id ? '同步中…' : '立即同步' }}
+              </button>
+              <button type="button" class="link-remove" @click="onRemove(s)">移除</button>
+            </div>
           </div>
         </div>
       </div>
@@ -344,6 +422,38 @@ onMounted(load)
 .link-remove:hover {
   opacity: 1;
   background: #fdeeee;
+}
+/* 上次同步时间 + 立即同步：定时任务 6 小时一轮，用户加完来源不想干等 */
+.source-foot-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.source-sync-at {
+  font-size: 12px;
+  color: var(--zg-text-secondary);
+  opacity: 0.8;
+  white-space: nowrap;
+}
+.link-sync {
+  border: none;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: none;
+  color: #2f6f5e;
+  font-size: 13px;
+  cursor: pointer;
+  opacity: 0.8;
+  transition: opacity 0.15s ease, background 0.15s ease;
+}
+.link-sync:hover:not(:disabled) {
+  opacity: 1;
+  background: #e8f3ef;
+}
+.link-sync:disabled {
+  cursor: default;
+  opacity: 0.5;
 }
 .add-tip {
   margin: 0 0 12px;
