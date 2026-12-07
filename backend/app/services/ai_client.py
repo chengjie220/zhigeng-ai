@@ -27,14 +27,14 @@ SYSTEM_PROMPT = (
     "category(优先从竞赛/创新创业/升学就业/就业指导/实践/活动/讲座/人物风采/考试安排/选课成绩/学籍毕业/党团事务/公示/招投标/奖惩处分 十五类中选最贴切的一类；"
     "考研、考公、考编、招聘归升学就业；保研经验、优秀学生、校友故事这类写人的报道归人物风采。若都不贴切，用原文里的核心事务名作为新类别，例如『馆务公告』『后勤服务』，不要硬塞进『活动』)、summary(不超过100字的摘要)、"
     "audience(字符串数组，如[\"在校本科生\"])、"
-    "deadline_date(报名/参与截止日期或公示期截止日，格式YYYY-MM-DD，没有则null)、"
+    "deadline_date(报名/填报/申请/申报的截止日期，或公示期截止日；写成「填报时间为12月9日8:00—11日17:00」这类区间时取结束日，格式YYYY-MM-DD，没有则null)、"
     "deadline_time(截止具体时分，格式HH:MM，原文没写则null)、"
     "requirements(报名要求字符串数组)、application_method(报名方式，没有则null)、"
     "extra(对象：按分类提取专属字段，键必须是原文用词——"
     "竞赛可含『级别』『团队规模』；公示可含『公示对象』『异议反馈』『公示单位』；"
     "讲座可含『时间』『地点』『主讲人』『主办单位』；"
     "活动可含『时间地点』『主办单位』；实践可含『实践地点』『服务时长』；"
-    "升学就业可含『考试时间』『招录单位』『准考证打印』；考试安排可含『考试时间』『考试地点』『准考证打印』；选课成绩可含『办理事项』『平台入口』『考核时间』；学籍毕业可含『办理事项』『所需材料』；招投标可含『采购标的』『中选候选人』『异议反馈』；人物风采可含『人物』『去向』『荣誉』。"
+    "升学就业可含『考试时间』『招录单位』『准考证打印』；考试安排可含『考试时间』『考试地点』『填报时间』『准考证打印』；选课成绩可含『办理事项』『平台入口』『考核时间』；学籍毕业可含『办理事项』『所需材料』；招投标可含『采购标的』『中选候选人』『异议反馈』；人物风采可含『人物』『去向』『荣誉』。"
     "只填原文明确写出的，没写就不要放进 extra)、"
     "evidence(对象：为deadline_date/application_method/audience各给一句能佐证的原文片段)。"
     "注意：发布时间不是截止日期；evidence里的片段必须逐字来自原文。"
@@ -158,9 +158,9 @@ _SENT_SPLIT = re.compile(r"[。！？；\n]")
 # 这种只写流程名、不写「截止」二字的表述（招生简章、申报通知里极常见）。
 # 「申请时间」必须带上「时间/日期/期限」才收，否则「申请条件：2026年应届」会被误当截止。
 _DEADLINE_CUE = re.compile(
-    r"截止|截至|请于|之前|前提交|前完成|前报送|前报名|"
-    r"(?:报名|申请|申报|提交|报送|受理|征集|推荐|遴选)\s*(?:时间|日期|期限|起止)|"
-    r"报名时间|即日起|自即日起|起至"
+    r"截止|截至|请于|之前|前提交|前完成|前报送|前报名|前填报|"
+    r"(?:报名|申请|申报|提交|报送|受理|征集|填报|上传|推荐|遴选)\s*(?:时间|日期|期限|起止)|"
+    r"报名时间|填报时间|即日起|自即日起|起至"
 )
 # 「截至10月30日，主馆共有20名讲解志愿者参与，累计开展讲解活动70余场次」——
 # 这里的「截至」是统计口径，不是报名截止。只认「截至」后面紧跟统计词的那种，
@@ -172,6 +172,8 @@ _TIME = re.compile(r"([01]?\d|2[0-3]):([0-5]\d)")
 # 一个句子里可能出现的多个日期：用于「报名时间：A——B」取区间末端 B
 _DATE_TOKEN = re.compile(r"20\d{2}\s*[年./-]\s*\d{1,2}\s*[月./-]\s*\d{1,2}\s*日?")
 _RANGE_CUE = re.compile(r"——|—|～|~|\s至\s|\s到\s|--")
+# 区间末端省略月份：「2026年12月9日8:00—11日17:00」里的「11日」
+_END_DAY = re.compile(r"[—\-–~～至到]\s*(\d{1,2})\s*日")
 # 摘要优先选有通知实义的句子，跳过公众号/校园宣传页的校训、理念短文
 _SUMMARY_CUE = re.compile(
     r"报名|招聘|公告|通知|开展|组织|申报|评选|公示|截止|录取|招录|考试|讲座|活动|遴选|选拔"
@@ -250,12 +252,28 @@ def _deadline_date_in(text: str) -> str | None:
 
     公众号常把「报名时间：」和「2026年12月1日——12月5日」拆成两行，
     且开始日不等于截止日；直接 parse_cn_date 会把开始日当成截止。
+    还有一种写法：末端省略月份，如「2026年12月9日8:00—11日17:00」，
+    此时「11日」不会被日期正则捕获，需要单独按区间末端补月份。
     """
     tokens = [m.group(0) for m in _DATE_TOKEN.finditer(text)]
-    if not tokens:
-        return None
     if len(tokens) >= 2 and _RANGE_CUE.search(text):
         return parse_cn_date(tokens[-1])
+    if len(tokens) == 1 and _RANGE_CUE.search(text):
+        end_day = _END_DAY.search(text)
+        base = parse_cn_date(tokens[0])
+        if end_day and base and len(base) == 10:
+            year, month, start_day = base.split("-")
+            day = int(end_day.group(1))
+            if 1 <= day <= 31:
+                mo = int(month)
+                # 末端日小于起始日说明跨月：「12月30日—3日」是次年 1 月 3 日
+                if day < int(start_day):
+                    mo += 1
+                    if mo > 12:
+                        mo, year = 1, str(int(year) + 1)
+                return f"{year}-{mo:02d}-{day:02d}"
+    if not tokens:
+        return None
     return parse_cn_date(tokens[0])
 
 
@@ -496,6 +514,23 @@ def extract_category_extra(category: str, title: str, body: str) -> dict[str, st
         exam_time = _sentence_with(sentences, re.compile(r"考试时间|举行|开考"), 90)
         if exam_time:
             extra["考试时间"] = exam_time
+        # 征集志愿、补考报名这类，主体动作是「填报」而不是「考试」；
+        # 优先取带具体日期的那句，别把「一、征集志愿填报时间」这种小标题当内容。
+        # 原文常把「填报时间为」和日期断成两句，这里往后并一句再判断。
+        fill_time = None
+        for i, s in enumerate(sentences):
+            if "填报" not in s:
+                continue
+            merged = s
+            if not _DATE_TOKEN.search(merged) and i + 1 < len(sentences):
+                merged = f"{s}{sentences[i + 1]}"
+            if _DATE_TOKEN.search(merged):
+                fill_time = merged[:100]
+                break
+        if not fill_time:
+            fill_time = _sentence_with(sentences, re.compile(r"填报时间|填报日期|志愿填报"), 100)
+        if fill_time:
+            extra["填报时间"] = fill_time
         place = _sentence_with(sentences, re.compile(r"考试地点|考点|教学楼"), 90)
         if place:
             extra["考试地点"] = place

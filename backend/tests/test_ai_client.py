@@ -1,5 +1,11 @@
 """去重与 AI/规则解析测试。"""
-from app.services.ai_client import ParsedNotice, parse_notice, rule_extract, validate_evidence
+from app.services.ai_client import (
+    ParsedNotice,
+    extract_category_extra,
+    parse_notice,
+    rule_extract,
+    validate_evidence,
+)
 from app.services.deduplicate import content_hash, normalize_url
 
 
@@ -116,6 +122,28 @@ def test_rule_extract_skips_candidate_older_than_publish():
     body = "沿用去年的口径：2026年1月21日之前提交。\n本次申请时间：即日起至2027年7月20日。"
     parsed = rule_extract("招生简章", body, "2026-12-07")
     assert parsed.deadline_date == "2027-07-20"
+
+
+def test_rule_extract_reads_fill_in_period_with_omitted_month():
+    """「填报时间为12月9日8:00—11日17:00」：末端省略月份，应取 11 日 17:00。"""
+    body = "一、征集志愿填报时间\n本次征集志愿填报时间为\n2026年12月9日8:00—11日17:00。"
+    parsed = rule_extract("关于2026年成招征集志愿的通知", body, "2026-12-07")
+    assert parsed.deadline_date == "2026-12-11"
+    assert parsed.deadline_time == "17:00"
+
+
+def test_fill_in_period_crossing_month_rolls_over():
+    """12月30日—3日 应落到次年 1 月 3 日，而不是当年 12 月 3 日。"""
+    parsed = rule_extract("补考报名通知", "填报时间为2026年12月30日—3日。", "2026-12-01")
+    assert parsed.deadline_date == "2027-01-03"
+
+
+def test_exam_category_keeps_fill_in_sentence():
+    """考试安排类要把「填报时间」作为专属字段，且是带日期的整句。"""
+    body = "一、征集志愿填报时间\n本次征集志愿填报时间为2026年12月9日8:00—11日17:00。"
+    extra = extract_category_extra("考试安排", "征集志愿通知", body)
+    assert "填报时间" in extra
+    assert "12月9日" in extra["填报时间"]
 
 
 def test_parse_notice_falls_back_to_rules_without_key():
