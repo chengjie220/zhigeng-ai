@@ -367,11 +367,13 @@ _AUDIENCE_RULES = [
     ("教师", re.compile(r"(?<![招聘资])教师(?!资格|招聘|招考|考试|岗位|编制|节)|教职工|各位老师|全体老师")),
     ("应聘人员", re.compile(r"应聘人员|求职者|应聘者|报考人员")),
 ]
-# 报名方式不只写「报名方式」四个字：考试院/公众号更常说「登录××平台、网址」
-_METHOD_CUE = re.compile(
-    r"报名方式|报名渠道|提交至|报送至|发送至|现场报名|扫码报名|报名邮箱|"
-    r"登录|网址|网站|平台|系统|入口|填报|上传|通过.{0,12}报名"
+# 强线索：句子里直接说了「怎么报名」
+_METHOD_STRONG = re.compile(
+    r"报名方式|报名渠道|提交至|报送至|发送至|现场报名|扫码报名|报名邮箱|报名系统|"
+    r"通过.{0,12}报名"
 )
+# 泛线索：考试院/公众号常写「登录××平台、网址」，但这些词也满页都是
+_METHOD_CUE = re.compile(r"登录|网址|网站|平台|系统|入口|填报|上传")
 # 材料清单的线索：「提交/携带/材料/复印件」，以及资格审查里常见的「须提供」。
 # 单用「要求」「条件」会把「二、供应商资格和资质要求：」这种小标题当成材料。
 _REQUIRE_CUE = re.compile(
@@ -1086,27 +1088,38 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         if best:
             parsed.evidence["audience"] = best
 
-    # application_method：带网址的那句最具体，优先于「报名方式：」这类概括句；
-    # 「六、报名方式」本身只是小标题，真正的做法在下一句
+    # application_method：带网址的那句最具体，其次「报名方式：」小标题下面的正文，
+    # 再其次强线索句。只在最后才用「填报/上传/平台」这类泛线索——
+    # 「2.填报信息时请仔细核对」不是报名方式，但很容易被泛线索抓进来。
     method = ""
     for s in sentences:
         if _is_meta(s) or len(s) < 8 or (_HEADING.match(s) and len(s) < 15):
             continue
-        if _URL.search(s) and _METHOD_CUE.search(s):
+        # 只要句子里有网址，再加上「登录/平台/填报」这类词，就足够具体
+        if _URL.search(s) and (_METHOD_STRONG.search(s) or _METHOD_CUE.search(s)):
             method = _method_snippet(s)
             break
     if not method:
         for idx, s in enumerate(sentences):
-            if _is_meta(s) or len(s) < 8:
+            if _is_meta(s):
                 continue
-            heading_only = bool(_HEADING.match(s)) and len(s) < 15
-            if heading_only and _METHOD_CUE.search(s) and idx + 1 < len(sentences):
-                nxt = sentences[idx + 1]
-                if len(nxt) >= 12:
+            if _HEADING.match(s) and len(s) < 15 and _METHOD_STRONG.search(s):
+                nxt = sentences[idx + 1] if idx + 1 < len(sentences) else ""
+                if len(nxt) >= 12 and not _is_meta(nxt):
                     method = _method_snippet(nxt)
                     break
+    if not method:
+        for s in sentences:
+            if _is_meta(s) or len(s) < 12 or (_HEADING.match(s) and len(s) < 15):
                 continue
-            if heading_only or len(s) < 12:
+            if _METHOD_STRONG.search(s):
+                method = _method_snippet(s)
+                break
+    if not method:
+        for s in sentences:
+            if _is_meta(s) or len(s) < 12 or "报名" not in s:
+                continue
+            if _HEADING.match(s) and len(s) < 15:
                 continue
             if _METHOD_CUE.search(s):
                 method = _method_snippet(s)
