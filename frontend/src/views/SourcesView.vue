@@ -388,14 +388,16 @@ onMounted(async () => {
 /* 卡片底部操作行：左边原文链接，右边移除，URL 过长时省略 */
 .source-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   margin-top: 2px;
   min-width: 0;
 }
+/* 网址独占一行：动作区变长后不能再跟它抢同一行，否则会被挤成一条竖线 */
 .source-foot .source-url {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -429,6 +431,8 @@ onMounted(async () => {
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  margin-left: auto;
 }
 .source-sync-at {
   font-size: 12px;
