@@ -104,7 +104,7 @@ def refetch_bodies(limit: int = 40, db: Session = Depends(get_db)):
     from app.services.deduplicate import content_hash
 
     sources = {s.id: s for s in db.execute(select(Source)).scalars()}
-    refreshed = filled = enriched = failed = 0
+    refreshed = filled = enriched = reworked = failed = 0
     samples: list[dict[str, Any]] = []
     for notice in db.execute(select(Notice).order_by(Notice.id)).scalars():
         if refreshed >= limit:
@@ -123,7 +123,8 @@ def refetch_bodies(limit: int = 40, db: Session = Depends(get_db)):
         old = (notice.body_text or "").strip()
         if len(re.sub(r"\s+", "", body)) < len(re.sub(r"\s+", "", old)):
             continue  # 新正文更短，可能容器没命中，保留旧的
-        if body and body != old:
+        body_changed = bool(body) and body != old
+        if body_changed:
             notice.body_text = body
             notice.content_hash = content_hash(body)
             refreshed += 1
@@ -151,6 +152,14 @@ def refetch_bodies(limit: int = 40, db: Session = Depends(get_db)):
                         "title": (notice.title or "")[:30],
                     }
                 )
+        # 正文变了，摘要/受众/材料这些按正文生成的字段也要跟着重算；
+        # 旧正文里的句子早就不存在了，留着只会让详情页自相矛盾。
+        if body_changed:
+            notice.summary = parsed.summary or notice.summary
+            notice.audience_json = json.dumps(parsed.audience, ensure_ascii=False)
+            notice.requirements_json = json.dumps(parsed.requirements, ensure_ascii=False)
+            notice.application_method = parsed.application_method
+            reworked += 1
         try:
             extra = json.loads(notice.extra_json or "{}")
         except json.JSONDecodeError:
@@ -172,6 +181,7 @@ def refetch_bodies(limit: int = 40, db: Session = Depends(get_db)):
         "refreshed": refreshed,
         "filled": filled,
         "enriched": enriched,
+        "reworked": reworked,
         "failed": failed,
         "samples": samples,
     }
