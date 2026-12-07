@@ -870,9 +870,11 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         if best:
             parsed.evidence["audience"] = best
 
-    # application_method
+    # application_method：「六、报名方式」这种小标题不是报名方式本身
     for s in sentences:
         if s.startswith(("来源", "文：", "来稿", "审核")):
+            continue
+        if len(s) < 12 or _SUMMARY_SKIP.match(s):
             continue
         if _METHOD_CUE.search(s):
             parsed.application_method = s[:120]
@@ -885,6 +887,9 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
         out: list[str] = []
         for s in sentences:
             if len(s) < 8 or (_HEADING.match(s) and len(s) < 24):
+                continue
+            # 弱线索兜底时更要挑：编号条目多是流程提示，不是要准备的材料
+            if not require_strong and (_SUMMARY_SKIP.match(s) or len(s) < 15):
                 continue
             if not _REQUIRE_CUE.search(s):
                 continue
