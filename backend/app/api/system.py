@@ -152,13 +152,24 @@ def refetch_bodies(limit: int = 40, db: Session = Depends(get_db)):
                         "title": (notice.title or "")[:30],
                     }
                 )
-        # 正文变了，摘要/受众/材料这些按正文生成的字段也要跟着重算；
-        # 旧正文里的句子早就不存在了，留着只会让详情页自相矛盾。
-        if body_changed:
-            notice.summary = parsed.summary or notice.summary
-            notice.audience_json = json.dumps(parsed.audience, ensure_ascii=False)
-            notice.requirements_json = json.dumps(parsed.requirements, ensure_ascii=False)
-            notice.application_method = parsed.application_method
+        # 摘要/受众/材料都按正文生成，规则改了就要跟着重算——否则详情页会
+        # 出现「正文里已经没有那句话了，摘要还留着」的自相矛盾。
+        before = (
+            notice.summary,
+            notice.audience_json,
+            notice.requirements_json,
+            notice.application_method,
+        )
+        notice.summary = parsed.summary or notice.summary
+        notice.audience_json = json.dumps(parsed.audience, ensure_ascii=False)
+        notice.requirements_json = json.dumps(parsed.requirements, ensure_ascii=False)
+        notice.application_method = parsed.application_method
+        if before != (
+            notice.summary,
+            notice.audience_json,
+            notice.requirements_json,
+            notice.application_method,
+        ):
             reworked += 1
         try:
             extra = json.loads(notice.extra_json or "{}")

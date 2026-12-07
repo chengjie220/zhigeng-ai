@@ -251,6 +251,8 @@ _METHOD_CUE = re.compile(r"报名方式|报名渠道|提交至|报送至|发送�
 # 材料清单的线索：「提交/携带/材料/复印件」，以及资格审查里常见的「须提供」。
 # 单用「要求」「条件」会把「二、供应商资格和资质要求：」这种小标题当成材料。
 _REQUIRE_CUE = re.compile(r"须提供|需提供|应提交|提交|携带|材料|复印件|加盖|上传|填报")
+# 材料类句子的强特征：带这些词的才算「要准备的东西」
+_MATERIAL_CUE = re.compile(r"材料|复印件|证件|证书|证明|附件|报名表|申请表|表格|加盖|原件|扫描件|照片")
 # 章节小标题不参与摘要与材料抽取
 _HEADING = re.compile(r"^[一二三四五六七八九十]{1,3}\s*[、.．]|^\d{1,2}\s*[、.．]|^（[一二三四五六七八九十\d]{1,3}）")
 # 编号条目（不论长短）都不当摘要：它们只讲一个点，拼不成概述
@@ -877,14 +879,23 @@ def rule_extract(title: str, body: str, published_at: str | None) -> ParsedNotic
             parsed.evidence["application_method"] = s
             break
 
-    # requirements
-    for s in sentences:
-        if len(s) < 8 or (_HEADING.match(s) and len(s) < 24):
-            continue
-        if _REQUIRE_CUE.search(s):
-            parsed.requirements.append(s[:120])
-            if len(parsed.requirements) >= 5:
+    # requirements：先挑真正讲材料的句子（材料/复印件/证件/附件/表），
+    # 「每次付款前乙方应提交发票」这类虽然含「提交」，但不是学生要准备的东西
+    def _pick_requirements(require_strong: bool) -> list[str]:
+        out: list[str] = []
+        for s in sentences:
+            if len(s) < 8 or (_HEADING.match(s) and len(s) < 24):
+                continue
+            if not _REQUIRE_CUE.search(s):
+                continue
+            if require_strong and not _MATERIAL_CUE.search(s):
+                continue
+            out.append(s[:120])
+            if len(out) >= 5:
                 break
+        return out
+
+    parsed.requirements = _pick_requirements(True) or _pick_requirements(False)
 
     # 通用关键信息：分类专属字段优先，这里只补空缺
     merge_key_facts(parsed.extra, facts)
